@@ -1,0 +1,5 @@
+release/
+build-tmp/
+*.keystore
+keystore-password.txt
+*.apk
