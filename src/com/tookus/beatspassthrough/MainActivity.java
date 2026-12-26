@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
     private static final String[] PRESET_NAMES = {"Conversation", "Room", "Outdoors"};
     private static final float[] PRESET_GAIN = {1.4f, 1.0f, 0.8f};
     private static final String[] PRESET_HINT = {
-            "Voices close to you, louder",
+            "Clearest voices — best for talking",
             "Whole room, natural level",
             "Wind and rumble cut down"};
 
@@ -71,6 +71,9 @@ public class MainActivity extends Activity {
     private final Button[] micBtns = new Button[2];
     private TextView statusText, detailText, gainText, presetHint, guideCard, batteryText, micHint;
     private Switch saverSwitch;
+    private Switch enhancedSwitch;
+    private Switch quietSwitch;
+    private TextView enhancedText;
     private Switch autoUpdateSwitch;
     private TextView updateText;
     private Button updateBtn;
@@ -101,6 +104,8 @@ public class MainActivity extends Activity {
         PassthroughService.preset = prefs.getInt("preset", 0); // Conversation default
         PassthroughService.batterySaver = prefs.getBoolean("battery_saver", true);
         PassthroughService.micMode = prefs.getInt("mic_mode", 0); // Phone mic default
+        PassthroughService.enhanced = prefs.getBoolean("enhanced", true);
+        PassthroughService.quietAutoStop = prefs.getBoolean("quiet_auto_stop", true);
         buildUi();
         if (prefs.getBoolean("auto_update", true)) {
             handler.postDelayed(() -> checkForUpdates(false),
@@ -304,6 +309,48 @@ public class MainActivity extends Activity {
         gainCard.addView(gainHint);
         root.addView(gainCard);
 
+        LinearLayout enhancedCard = card();
+        LinearLayout enhancedRow = new LinearLayout(this);
+        enhancedRow.setOrientation(LinearLayout.HORIZONTAL);
+        enhancedRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView enhancedTitle = text("Enhanced sound", 17, TEXT, true);
+        enhancedTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        enhancedRow.addView(enhancedTitle);
+        enhancedSwitch = new Switch(this);
+        enhancedSwitch.setChecked(PassthroughService.enhanced);
+        enhancedSwitch.setContentDescription("Enhanced sound");
+        enhancedSwitch.setOnCheckedChangeListener((v, checked) -> {
+            PassthroughService.enhanced = checked;
+            prefs.edit().putBoolean("enhanced", checked).apply();
+            updateEnhancedText();
+            Toast.makeText(this, checked ? "Enhanced sound on — clearer voices, less noise"
+                    : "Enhanced sound off — plain passthrough", Toast.LENGTH_SHORT).show();
+        });
+        enhancedRow.addView(enhancedSwitch);
+        enhancedCard.addView(enhancedRow);
+        enhancedText = text("", 14, MUTED, false);
+        enhancedText.setPadding(0, dp(8), 0, dp(4));
+        enhancedText.setLineSpacing(0, 1.3f);
+        enhancedCard.addView(enhancedText);
+        LinearLayout quietRow = new LinearLayout(this);
+        quietRow.setOrientation(LinearLayout.HORIZONTAL);
+        quietRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView quietTitle = text("Stop after 15 min of quiet", 15, TEXT, false);
+        quietTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        quietRow.addView(quietTitle);
+        quietSwitch = new Switch(this);
+        quietSwitch.setChecked(PassthroughService.quietAutoStop);
+        quietSwitch.setContentDescription("Stop after 15 minutes of quiet");
+        quietSwitch.setOnCheckedChangeListener((v, checked) -> {
+            PassthroughService.quietAutoStop = checked;
+            prefs.edit().putBoolean("quiet_auto_stop", checked).apply();
+        });
+        quietRow.addView(quietSwitch);
+        enhancedCard.addView(quietRow);
+        root.addView(enhancedCard);
+
         LinearLayout batteryCard = card();
         LinearLayout batteryRow = new LinearLayout(this);
         batteryRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -336,9 +383,9 @@ public class MainActivity extends Activity {
         LinearLayout updatesCard = card();
         updatesCard.addView(text("Updates", 17, TEXT, true));
         updateText = text("Current version: " + currentVersionName()
-                + "\nWhat's new in 1.3:\n"
-                + "• Updates itself from GitHub, like Couch Commander.\n"
-                + "• Check automatically or tap Check for updates.",
+                + "\nWhat's new in 1.4:\n"
+                + "• Enhanced sound: much clearer Beats mic, less noise.\n"
+                + "• Gentler on Beats + phone battery.",
                 14, MUTED, false);
         updateText.setPadding(0, dp(8), 0, dp(10));
         updateText.setLineSpacing(0, 1.3f);
@@ -380,7 +427,10 @@ public class MainActivity extends Activity {
                 + "• Sound is a split-second behind real life (Bluetooth). "
                 + "Voices may feel slightly echoey — that's normal.\n"
                 + "• Phone mic: keep the phone uncovered, out of your pocket.\n"
-                + "• It stops by itself if your Beats disconnect.",
+                + "• It stops by itself if your Beats disconnect, and after 15 "
+                + "minutes of quiet (saves both batteries).\n"
+                + "• Phone mic is gentlest on Beats battery; Beats mic "
+                + "uses call-link power, minimized.",
                 14, MUTED, false);
         tips.setLineSpacing(0, 1.3f);
         root.addView(tips);
@@ -390,6 +440,7 @@ public class MainActivity extends Activity {
         updatePresetButtons();
         updateMicButtons();
         updateBatteryText();
+        updateEnhancedText();
         refresh();
     }
 
@@ -399,10 +450,17 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("mic_mode", mode).apply();
         updateMicButtons();
         updateBatteryText();
+        if (!PassthroughService.running) {
+            Toast.makeText(this, mode == 1
+                    ? "Beats mic uses more Beats battery (call link), kept as low as possible"
+                    : "Phone mic is gentlest on Beats battery",
+                    Toast.LENGTH_LONG).show();
+        }
         if (PassthroughService.running) {
             Toast.makeText(this, mode == 1
-                    ? "Switching to your Beats mic…"
-                    : "Switching to your phone mic…", Toast.LENGTH_SHORT).show();
+                    ? "Switching to Beats mic — uses more Beats battery (call link)"
+                    : "Switching to Phone mic — gentlest on Beats battery",
+                    Toast.LENGTH_LONG).show();
             startService(new Intent(this, PassthroughService.class)
                     .setAction(PassthroughService.ACTION_RESTART));
         }
@@ -420,9 +478,12 @@ public class MainActivity extends Activity {
         }
         micHint.setText(beats
                 ? "Hears from the mics on your Beats. Music will pause and "
-                        + "sound is call-quality — that's the Bluetooth call link."
-                : "Clearer sound and music keeps playing. Keep the phone "
-                        + "uncovered so it can hear the room.");
+                        + "sound is call-quality — that's the Bluetooth call link. "
+                        + "It uses more Beats battery than Phone mic (like a "
+                        + "phone call does), kept as low as possible."
+                : "Clearer sound, music keeps playing, and easiest on your "
+                        + "Beats battery. Keep the phone uncovered so it can "
+                        + "hear the room.");
     }
 
     private void applyPreset(int idx) {
@@ -437,6 +498,16 @@ public class MainActivity extends Activity {
             startService(new Intent(this, PassthroughService.class)
                     .setAction(PassthroughService.ACTION_RESTART));
         }
+    }
+
+    private void updateEnhancedText() {
+        if (enhancedText == null) return;
+        enhancedText.setText(PassthroughService.enhanced
+                ? "On — cleans up the Beats mic on the phone: cuts fan/room "
+                        + "noise and wind, lifts voices, evens out loud and "
+                        + "quiet. Flip it off and on to hear the difference."
+                : "Off — plain passthrough, no cleanup. Turn on for clearer "
+                        + "voices and less background noise.");
     }
 
     private void updateBatteryText() {
@@ -590,8 +661,8 @@ public class MainActivity extends Activity {
         try {
             String v = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
-            return v == null ? "1.3" : v;
-        } catch (Exception e) { return "1.3"; }
+            return v == null ? "1.4" : v;
+        } catch (Exception e) { return "1.4"; }
     }
 
     void checkForUpdates(final boolean manual) {

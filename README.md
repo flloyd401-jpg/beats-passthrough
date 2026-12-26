@@ -10,6 +10,16 @@ Android allows.
 - Package: `com.tookus.beatspassthrough`, minSdk 26, targetSdk 34
 - In-app updates from GitHub releases (flloyd401-jpg/beats-passthrough): auto-check ~40s after opening (default on), manual check, what's-new latest only, PackageInstaller install with signature verification.
 - Latest release: https://github.com/flloyd401-jpg/beats-passthrough/releases/latest
+- Enhanced sound ON by default (A/B toggle): FFT spectral noise
+  suppression (minima-tracked noise estimate, Wiener gain, smoothing),
+  wind/rumble cut, de-mud dip 200-400 Hz, presence lift 2-5 kHz, slow
+  AGC, adaptive noise gate, peak limiter. Beats mic is 16 kHz mSBC, so
+  enhancement cleans within that ceiling — it cannot invent detail above
+  ~8 kHz. Conversation is the clarity preset/default.
+- Beats battery: Phone mic (A2DP) is gentlest on the Beats. Beats mic
+  inherently uses Bluetooth call-link power (like a phone call); minimized
+  with Battery Saver buffers, no polling/keepalives, disconnect auto-stop,
+  and stop-after-15-minutes-of-quiet (default on, toggleable).
 - Mic choice: Phone mic (default, A2DP, music mixes) or Beats mic
   (Bluetooth HFP/SCO call link, VOICE_COMMUNICATION, 16 kHz mSBC;
   music pauses, call-quality; 6 s connect timeout falls back to phone mic

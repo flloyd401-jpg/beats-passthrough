@@ -70,7 +70,7 @@ PYEOF
 "$BT/aapt2" compile --dir res -o build-tmp/res.zip
 "$BT/aapt2" link -o build-tmp/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml \
   build-tmp/res.zip --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 4 --version-name 1.3
+  --version-code 5 --version-name 1.4
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -source 17 -target 17 -cp "$AJAR" \
   -d build-tmp/classes src/com/tookus/beatspassthrough/*.java
 "$BT/d8" --lib "$AJAR" --min-api 26 --output build-tmp/dex \

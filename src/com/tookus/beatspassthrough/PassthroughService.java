@@ -55,6 +55,8 @@ public class PassthroughService extends Service {
     public static volatile int preset = 0; // 0 Conversation, 1 Room, 2 Outdoors
     public static volatile boolean batterySaver = true;
     public static volatile int micMode = 0; // 0 Phone mic, 1 Beats mic (SCO)
+    public static volatile boolean enhanced = true; // Enhanced sound DSP (A/B)
+    public static volatile boolean quietAutoStop = true; // stop after long quiet
 
     private final Object lock = new Object();
     private Thread audioThread;
@@ -345,7 +347,7 @@ public class PassthroughService extends Service {
         if (stopFlag) { if (scoUp) stopSco(am); return; }
 
         int sampleRate = sampleRateFor(presetSnapshot, saver, beatsMic ? 1 : 0);
-        int frames = beatsMic ? 512 : framesFor(sampleRate, saver);
+        int frames = beatsMic ? (saver ? 1024 : 512) : framesFor(sampleRate, saver);
 
         int source;
         if (beatsMic) {
@@ -358,6 +360,7 @@ public class PassthroughService extends Service {
                     : "Phone mic";
         }
         modeText = (beatsMic ? "Beats mic · " : "Phone mic · ")
+                + (enhanced ? "Enhanced · " : "")
                 + (saver ? "Battery Saver · " : "High quality · ")
                 + (sampleRate / 1000) + " kHz";
 
@@ -437,14 +440,15 @@ public class PassthroughService extends Service {
                 (frames + track.getBufferSizeInFrames() / 2.0) / sampleRate);
 
         short[] in = new short[frames];
-        short[] out = new short[frames];
+        short[] out = new short[frames + 2048];
+        float[] floatIn = new float[frames];
+        float[] floatOut = new float[frames + 2048];
+        EnhancedDsp dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver);
+        boolean dspOn = enhanced;
         float hpPrevIn = 0f, hpPrevOut = 0f;
-        float lpState = 0f; // for presence (clarity) shelf
+        float lpState = 0f;
         float envelope = 0f;
         float hpAlpha = hpAlphaFor(presetSnapshot, sampleRate);
-        // Presence: add back a slice of (signal - lowpassed signal), which
-        // lifts 2-5 kHz consonants without harshness. Gentler on Beats mic
-        // (call link is already bright/band-limited).
         float lpCoeff = (float) (1.0 - Math.exp(-2.0 * Math.PI * 1800.0 / sampleRate));
         float presence = presenceFor(presetSnapshot, beatsMic);
         float envDecay = (float) Math.exp(-1.0 / (sampleRate * 0.15));
@@ -453,6 +457,7 @@ public class PassthroughService extends Service {
         int chunkCount = 0;
         float pendingPeak = 0f;
         boolean pendingLimited = false;
+        long lastSoundMs = System.currentTimeMillis();
 
         try {
             record.startRecording();
@@ -469,37 +474,59 @@ public class PassthroughService extends Service {
                     presetSnapshot = preset;
                     hpAlpha = hpAlphaFor(presetSnapshot, sampleRate);
                     presence = presenceFor(presetSnapshot, beatsMic);
+                    dsp.setPreset(presetSnapshot);
+                }
+                if (enhanced != dspOn) {
+                    dspOn = enhanced;
+                    dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver);
+                    modeText = (beatsMic ? "Beats mic · " : "Phone mic · ")
+                            + (dspOn ? "Enhanced · " : "")
+                            + (saver ? "Battery Saver · " : "High quality · ")
+                            + (sampleRate / 1000) + " kHz";
                 }
                 float g = gain;
                 float peak = 0f;
                 boolean limited = false;
-                for (int i = 0; i < read; i++) {
-                    float x = in[i] * 0.000030517578125f;
-                    float hp = hpAlpha * (hpPrevOut + x - hpPrevIn);
-                    hpPrevIn = x; hpPrevOut = hp;
-                    lpState += lpCoeff * (hp - lpState);
-                    float clear = hp + presence * (hp - lpState);
-                    float y = clear * g;
-                    float a = y < 0 ? -y : y;
-                    float decayed = envelope * envDecay;
-                    envelope = a > decayed ? a : decayed;
-                    // Limiter only catches peaks now (was squashing everything
-                    // over 0.75, which sounded cloudy/pumped).
-                    if (envelope > 0.88f) {
-                        float gr = 0.88f + (envelope - 0.88f) * 0.45f;
-                        y *= gr / envelope;
-                        limited = true;
+                int outCount;
+                if (dspOn) {
+                    for (int i = 0; i < read; i++)
+                        floatIn[i] = in[i] * 0.000030517578125f;
+                    outCount = dsp.process(floatIn, read, floatOut, g);
+                    for (int i = 0; i < outCount; i++) {
+                        float y = floatOut[i];
+                        float ay = Math.abs(y);
+                        if (ay > peak) peak = ay;
+                        if (ay > 0.9f) limited = true;
+                        out[i] = (short) (y * 32767f);
                     }
-                    if (y > 0.97f) { y = 0.97f + (y - 0.97f) * 0.1f; limited = true; }
-                    else if (y < -0.97f) { y = -0.97f + (y + 0.97f) * 0.1f; limited = true; }
-                    if (y > 1f) y = 1f;
-                    else if (y < -1f) y = -1f;
-                    float ay = y < 0 ? -y : y;
-                    if (ay > peak) peak = ay;
-                    out[i] = (short) (y * 32767f);
+                } else {
+                    outCount = read;
+                    for (int i = 0; i < read; i++) {
+                        float x = in[i] * 0.000030517578125f;
+                        float hp = hpAlpha * (hpPrevOut + x - hpPrevIn);
+                        hpPrevIn = x; hpPrevOut = hp;
+                        lpState += lpCoeff * (hp - lpState);
+                        float clear = hp + presence * (hp - lpState);
+                        float y = clear * g;
+                        float a = Math.abs(y);
+                        float decayed = envelope * envDecay;
+                        envelope = a > decayed ? a : decayed;
+                        if (envelope > 0.88f) {
+                            float gr = 0.88f + (envelope - 0.88f) * 0.45f;
+                            y *= gr / envelope;
+                            limited = true;
+                        }
+                        if (y > 0.97f) { y = 0.97f + (y - 0.97f) * 0.1f; limited = true; }
+                        else if (y < -0.97f) { y = -0.97f + (y + 0.97f) * 0.1f; limited = true; }
+                        if (y > 1f) y = 1f; else if (y < -1f) y = -1f;
+                        float ay = Math.abs(y);
+                        if (ay > peak) peak = ay;
+                        out[i] = (short) (y * 32767f);
+                    }
                 }
                 if (peak > pendingPeak) pendingPeak = peak;
                 pendingLimited |= limited;
+                if (peak > 0.02f) lastSoundMs = System.currentTimeMillis();
                 if (++chunkCount >= levelEveryFrames) {
                     chunkCount = 0;
                     level = Math.max(pendingPeak, level * 0.6f);
@@ -507,7 +534,14 @@ public class PassthroughService extends Service {
                     pendingPeak = 0f;
                     pendingLimited = false;
                 }
-                track.write(out, 0, read);
+                if (outCount > 0) track.write(out, 0, outCount);
+                // Beats-battery saver: after 15 minutes of quiet, stop the
+                // call link entirely instead of draining both batteries.
+                if (quietAutoStop
+                        && System.currentTimeMillis() - lastSoundMs > 15 * 60 * 1000L) {
+                    routeText = "Stopped after 15 minutes of quiet to save battery";
+                    break;
+                }
 
                 long now = System.currentTimeMillis();
                 if (!beatsMic && now - lastRouteCheck > routeCheckMs) {
@@ -526,6 +560,12 @@ public class PassthroughService extends Service {
             record.release();
             track.release();
             if (scoUp) stopSco(am);
+            if (!stopFlag && routeText.startsWith("Stopped after 15 minutes")) {
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    stopPassthrough();
+                    stopSelf();
+                });
+            }
         }
     }
 

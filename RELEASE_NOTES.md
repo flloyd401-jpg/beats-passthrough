@@ -1,5 +1,9 @@
 # Beats Passthrough releases
 
+## v1.4
+- Enhanced sound (on by default, A/B toggle): Beats-mic audio cleaned up on the phone — spectral noise suppression, wind/rumble cut, de-mud + voice presence lift, auto level, noise gate, limiter.
+- Gentler on Beats battery: bigger buffers in Battery Saver, no extra polling, auto-stop after 15 minutes of quiet (toggle), stops on disconnect. Phone mic remains gentlest on Beats battery; Beats mic uses call-link power, minimized.
+
 ## v1.3
 - Updates itself from GitHub releases (flloyd401-jpg/beats-passthrough), like Couch Commander: auto-check about 40 seconds after opening (on by default), manual Check for updates, what's-new latest only, download + install in-app with signature check.
 - Beats mic / Phone mic choice, clearer less-cloudy audio, friendlier UI, ultra-low-power Battery Saver.
