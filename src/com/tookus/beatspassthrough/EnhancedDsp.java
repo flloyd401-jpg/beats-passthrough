@@ -54,7 +54,7 @@ final class EnhancedDsp {
         this.beatsMic = beatsMic;
         // 512 @16k = 32 ms window (16 ms hop); 512 @24k = 21 ms;
         // 1024 @48k = 21 ms. Saver keeps 512 even at 48k-equivalent rates.
-        this.fftSize = (beatsMic && lowLatency) ? 256 : (sampleRate >= 44100 && !saver) ? 1024 : 512; // 256 @16k = 16 ms window
+        this.fftSize = sampleRate <= 8000 ? 256 : (beatsMic && lowLatency) ? 256 : (sampleRate >= 44100 && !saver) ? 1024 : 512; // 256 @16k = 16 ms window
         this.hop = fftSize / 2;
         window = new float[fftSize];
         for (int i = 0; i < fftSize; i++) {

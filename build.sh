@@ -65,11 +65,11 @@ PYEOF
 
 "$BT/aapt2" compile --dir res -o build-tmp/res.zip
 "$BT/aapt2" link -o build-tmp/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml \
-  build-tmp/res.zip --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 8 --version-name 1.7
-"$JAVA_HOME/bin/javac" -encoding UTF-8 -source 17 -target 17 -cp "$AJAR" \
+  build-tmp/res.zip --min-sdk-version 19 --target-sdk-version 34 \
+  --version-code 9 --version-name 1.8
+"$JAVA_HOME/bin/javac" -encoding UTF-8 -source 8 -target 8 -cp "$AJAR" \
   -d build-tmp/classes src/com/tookus/beatspassthrough/*.java
-"$BT/d8" --lib "$AJAR" --min-api 26 --output build-tmp/dex \
+"$BT/d8" --lib "$AJAR" --min-api 19 --output build-tmp/dex \
   $(find build-tmp/classes -name '*.class')
 cd build-tmp && zip -q unsigned.apk -j dex/classes.dex && cd ..
 "$BT/zipalign" -f 4 build-tmp/unsigned.apk build-tmp/aligned.apk
@@ -88,6 +88,7 @@ fi
 PASS=$(cat release/keystore-password.txt)
 "$BT/apksigner" sign --ks release/beats-passthrough.keystore \
   --ks-key-alias beatspassthrough --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
+  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
   --out "$HOME/workspace/your_files/SurroundMe.apk" build-tmp/aligned.apk
 "$BT/apksigner" verify --verbose "$HOME/workspace/your_files/SurroundMe.apk" | head -6
 "$BT/aapt2" dump badging "$HOME/workspace/your_files/SurroundMe.apk" | head -8

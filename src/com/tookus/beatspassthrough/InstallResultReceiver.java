@@ -19,6 +19,8 @@ public class InstallResultReceiver extends BroadcastReceiver {
     static final String ACTION = "com.tookus.beatspassthrough.INSTALL_RESULT";
 
     @Override public void onReceive(Context ctx, Intent intent) {
+        // PackageInstaller sessions are API 21+; nothing to do before that.
+        if (android.os.Build.VERSION.SDK_INT < 21) return;
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS,
                 PackageInstaller.STATUS_FAILURE);
         String message = intent.getStringExtra(

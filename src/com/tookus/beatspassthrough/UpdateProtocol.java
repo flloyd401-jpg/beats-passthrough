@@ -107,7 +107,7 @@ public final class UpdateProtocol {
             if (first < 0) first = i;
             boolean debug = n.contains("debug");
             if (!debug && firstNonDebug < 0) firstNonDebug = i;
-            if (!debug && (n.contains("beats") || n.contains("passthrough")))
+            if (!debug && (n.contains("surroundme") || n.contains("beats") || n.contains("passthrough")))
                 return i;
         }
         return firstNonDebug >= 0 ? firstNonDebug : first;

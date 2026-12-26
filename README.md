@@ -12,8 +12,9 @@ whether a headphone mic was found; if there is no mic it falls back to the
 phone microphone, which picks up the room and plays it into the headphones
 with the lowest latency Android allows.
 
-- Package: `com.tookus.beatspassthrough`, minSdk 26, targetSdk 34
-- In-app updates from GitHub releases (flloyd401-jpg/beats-passthrough): auto-check ~40s after opening (default on), manual check, what's-new latest only, PackageInstaller install with signature verification.
+- Package: `com.tookus.beatspassthrough`, minSdk 19 (Android 4.4+), targetSdk 34
+- In-app updates from GitHub releases (flloyd401-jpg/beats-passthrough): auto-check ~40s after opening (default on), manual check, what's-new latest only, PackageInstaller install with signature verification (classic installer intent on Android 4.4, TLS 1.2 explicitly enabled there for GitHub).
+- Old Android / old Bluetooth (v1.8): minSdk 19. API 23+ code (AudioDeviceInfo/Callback, builders, preferred-device pinning) isolated in Api23, notification channels in Api26, communication-device/BLE routing in Api31; older versions use Bluetooth HEADSET/A2DP profile detection, ACL-disconnect auto-stop, legacy AudioRecord/AudioTrack constructors and stream routing. Headphone mic retries 16 kHz mSBC -> 8 kHz CVSD; phone mic retries 48/44.1/16/8 kHz and UNPROCESSED -> VOICE_RECOGNITION -> MIC sources. A2DP codec (SBC/AAC/etc.) is negotiated by the Bluetooth stack; Android gives apps no codec choice. Degraded on old versions: no BLE/LE Audio routing pre-Android 12, no per-device pinning pre-Android 6, 8 kHz CVSD is duller, update checks need the old cert store to trust GitHub.
 - Latest release: https://github.com/flloyd401-jpg/beats-passthrough/releases/latest
 - Low delay Headphone mic ON by default (v1.5): 256-frame chunks, smallest buffers, low-latency output, lighter 256-point cleanup. Uses a bit more battery; toggle off for gentler battery/more delay.
 - Enhanced sound ON by default (A/B toggle): FFT spectral noise

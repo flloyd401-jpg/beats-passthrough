@@ -4,8 +4,6 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -16,7 +14,6 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -36,7 +33,6 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -47,6 +43,10 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Locale;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -117,8 +117,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         handler.post(poll);
-        if (pendingInstallPath != null
-                && getPackageManager().canRequestPackageInstalls()) {
+        if (pendingInstallPath != null && canInstallPackages()) {
             String path = pendingInstallPath;
             pendingInstallPath = null;
             installApk(new File(path));
@@ -408,9 +407,9 @@ public class MainActivity extends Activity {
         LinearLayout updatesCard = card();
         updatesCard.addView(text("Updates", 17, TEXT, true));
         updateText = text("Current version: " + currentVersionName()
-                + "\nWhat's new in 1.7:\n"
-                + "• New name: SurroundMe, same app.\n"
-                + "• Any Bluetooth headphones with a mic.",
+                + "\nWhat's new in 1.8:\n"
+                + "• Now works on Android 4.4 and up, older phones too.\n"
+                + "• Older Bluetooth headsets supported (call codec fallback).",
                 14, MUTED, false);
         updateText.setPadding(0, dp(8), 0, dp(10));
         updateText.setLineSpacing(0, 1.3f);
@@ -582,7 +581,7 @@ public class MainActivity extends Activity {
     private String bluetoothHeadphonesNow() {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         // Any brand: A2DP/SCO/BLE output + SCO/BLE mic input, by real name.
-        return PassthroughService.detectHeadset(am);
+        return PassthroughService.detectHeadset(this, am);
     }
 
     private void refresh() {
@@ -641,7 +640,8 @@ public class MainActivity extends Activity {
             startService(new Intent(this, PassthroughService.class)
                     .setAction(PassthroughService.ACTION_STOP));
         } else {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(
+                    Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
                 requestNeededPermissions();
                 Toast.makeText(this, "Allow the microphone, then tap Start again",
@@ -654,13 +654,15 @@ public class MainActivity extends Activity {
             }
             Intent i = new Intent(this, PassthroughService.class)
                     .setAction(PassthroughService.ACTION_START);
-            startForegroundService(i);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+            else startService(i);
         }
         cachedBtAt = 0;
         handler.postDelayed(this::refresh, 350);
     }
 
     private void requestNeededPermissions() {
+        if (Build.VERSION.SDK_INT < 23) return; // install-time permissions
         List<String> need = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.RECORD_AUDIO);
@@ -681,8 +683,8 @@ public class MainActivity extends Activity {
         try {
             String v = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
-            return v == null ? "1.4" : v;
-        } catch (Exception e) { return "1.4"; }
+            return v == null ? "1.8" : v;
+        } catch (Exception e) { return "1.8"; }
     }
 
     void checkForUpdates(final boolean manual) {
@@ -700,6 +702,7 @@ public class MainActivity extends Activity {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(
                         UpdateProtocol.LATEST_RELEASE_URL).openConnection();
+                enableTls12(c);
                 c.setConnectTimeout(10000);
                 c.setReadTimeout(15000);
                 c.setRequestProperty("Accept", "application/vnd.github+json");
@@ -797,6 +800,7 @@ public class MainActivity extends Activity {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(apkUrl)
                         .openConnection();
+                enableTls12(c);
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(30000);
                 c.setInstanceFollowRedirects(true);
@@ -887,7 +891,7 @@ public class MainActivity extends Activity {
                 return;
             }
         } catch (Exception ignored) {}
-        if (!getPackageManager().canRequestPackageInstalls()) {
+        if (!canInstallPackages()) {
             pendingInstallPath = apk.getAbsolutePath();
             new AlertDialog.Builder(this)
                     .setTitle("Allow installs from SurroundMe?")
@@ -921,7 +925,77 @@ public class MainActivity extends Activity {
         }, "update-install").start();
     }
 
+    /** API 26+ unknown-sources gate; older Android installs directly. */
+    boolean canInstallPackages() {
+        return Build.VERSION.SDK_INT < 26
+                || getPackageManager().canRequestPackageInstalls();
+    }
+
+    /** Android 4.4 supports TLS 1.2 but does not enable it by default;
+     *  GitHub requires it. Wrap the socket factory to turn it on. */
+    static void enableTls12(HttpURLConnection c) {
+        if (Build.VERSION.SDK_INT >= 20) return; // TLS 1.2 on by default
+        if (!(c instanceof HttpsURLConnection)) return;
+        try {
+            SSLContext ctx = SSLContext.getInstance("TLSv1.2");
+            ctx.init(null, null, null);
+            final SSLSocketFactory base = ctx.getSocketFactory();
+            ((HttpsURLConnection) c).setSSLSocketFactory(new SSLSocketFactory() {
+                private java.net.Socket enable(java.net.Socket s) {
+                    if (s instanceof SSLSocket) {
+                        ((SSLSocket) s).setEnabledProtocols(
+                                new String[]{"TLSv1.2", "TLSv1.1", "TLSv1"});
+                    }
+                    return s;
+                }
+                @Override public String[] getDefaultCipherSuites() {
+                    return base.getDefaultCipherSuites(); }
+                @Override public String[] getSupportedCipherSuites() {
+                    return base.getSupportedCipherSuites(); }
+                @Override public java.net.Socket createSocket(
+                        java.net.Socket s, String host, int port, boolean autoClose)
+                        throws java.io.IOException {
+                    return enable(base.createSocket(s, host, port, autoClose)); }
+                @Override public java.net.Socket createSocket(String host, int port)
+                        throws java.io.IOException {
+                    return enable(base.createSocket(host, port)); }
+                @Override public java.net.Socket createSocket(String host, int port,
+                        java.net.InetAddress local, int localPort)
+                        throws java.io.IOException {
+                    return enable(base.createSocket(host, port, local, localPort)); }
+                @Override public java.net.Socket createSocket(
+                        java.net.InetAddress host, int port) throws java.io.IOException {
+                    return enable(base.createSocket(host, port)); }
+                @Override public java.net.Socket createSocket(
+                        java.net.InetAddress addr, int port,
+                        java.net.InetAddress local, int localPort)
+                        throws java.io.IOException {
+                    return enable(base.createSocket(addr, port, local, localPort)); }
+            });
+        } catch (Exception ignored) {}
+    }
+
     String installViaSession(File apk) {
+        if (Build.VERSION.SDK_INT < 21) {
+            // PackageInstaller sessions arrived in API 21; older Android
+            // uses the classic installer intent (file:// is allowed there).
+            try {
+                Intent view = new Intent(Intent.ACTION_VIEW);
+                view.setDataAndType(Uri.fromFile(apk),
+                        "application/vnd.android.package-archive");
+                view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(view);
+                return null;
+            } catch (Exception e) {
+                return e.getClass().getSimpleName()
+                        + (e.getMessage() == null ? "" : ": " + e.getMessage());
+            }
+        }
+        return installViaSession21(apk);
+    }
+
+    @android.annotation.TargetApi(21)
+    String installViaSession21(File apk) {
         android.content.pm.PackageInstaller installer =
                 getPackageManager().getPackageInstaller();
         int sessionId = -1;
@@ -983,10 +1057,15 @@ public class MainActivity extends Activity {
             canvas.drawArc(new RectF(w*0.18f, h*0.10f, w*0.82f, h*0.85f),
                     180, 180, false, paint);
             paint.setStyle(Paint.Style.FILL);
-            canvas.drawRoundRect(new RectF(w*0.08f, h*0.48f, w*0.30f, h*0.88f),
-                    w*0.08f, w*0.08f, paint);
-            canvas.drawRoundRect(new RectF(w*0.70f, h*0.48f, w*0.92f, h*0.88f),
-                    w*0.08f, w*0.08f, paint);
+            RectF left = new RectF(w*0.08f, h*0.48f, w*0.30f, h*0.88f);
+            RectF right = new RectF(w*0.70f, h*0.48f, w*0.92f, h*0.88f);
+            if (Build.VERSION.SDK_INT >= 21) {
+                canvas.drawRoundRect(left, w*0.08f, w*0.08f, paint);
+                canvas.drawRoundRect(right, w*0.08f, w*0.08f, paint);
+            } else {
+                canvas.drawRect(left, paint);
+                canvas.drawRect(right, paint);
+            }
         }
     }
 
@@ -1026,7 +1105,10 @@ public class MainActivity extends Activity {
                 }
                 paint.setColor(color);
                 paint.setStyle(Paint.Style.FILL);
-                canvas.drawRoundRect(new RectF(x, 0, x + segW, h), h / 3f, h / 3f, paint);
+                RectF seg = new RectF(x, 0, x + segW, h);
+                if (Build.VERSION.SDK_INT >= 21)
+                    canvas.drawRoundRect(seg, h / 3f, h / 3f, paint);
+                else canvas.drawRect(seg, paint);
             }
         }
     }

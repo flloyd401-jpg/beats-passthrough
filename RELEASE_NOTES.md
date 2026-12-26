@@ -1,5 +1,11 @@
 # SurroundMe releases
 
+## v1.8
+- Now runs on Android 4.4 (API 19) and up, down from Android 8.0 — older phones and tablets included, same features.
+- Older Bluetooth headsets: headphone mic tries 16 kHz (mSBC) first, then falls back to 8 kHz (CVSD, the original call codec); phone mic falls back through 44.1/16/8 kHz. A2DP music link negotiates SBC or better in the Bluetooth stack as before.
+- Old-Android fallbacks: Bluetooth profile detection + disconnect stop, legacy audio routing, classic installer on Android 4.4, TLS 1.2 enabled for update checks.
+- Honest limits on very old Android: no BLE/LE Audio headset routing (needs Android 12+), no per-device audio pinning before Android 6, headphone-mic sound is call-quality and duller at 8 kHz CVSD, and update checks depend on the old phone's certificate store still trusting GitHub.
+
 ## v1.7
 - New name: SurroundMe (formerly Beats Passthrough) — same app, updates install right over the old version.
 - Hear the room through any Bluetooth headphones with a mic; new generic headphones icon, no brand logo.
