@@ -1,6 +1,8 @@
-# Beats Passthrough
+# SurroundMe
 
-![Beats Passthrough icon](docs/icon.png)
+![SurroundMe icon](docs/icon.png)
+
+Hear the room through any Bluetooth headphones.
 
 Transparency-style active passthrough for **any Bluetooth headphones with a
 mic** — Beats (e.g. Studio3, which has ANC but no transparency mode), Apple
@@ -64,7 +66,8 @@ with the lowest latency Android allows.
 `./build.sh` — aapt2 + javac + d8 + zipalign + apksigner, no Gradle.
 Signs with `release/beats-passthrough.keystore` (generated locally on first
 build, password in `release/keystore-password.txt`; never commit either).
-Output: `~/workspace/your_files/Beats-Passthrough.apk`.
+Output: `~/workspace/your_files/SurroundMe.apk` (also copied to `Beats-Passthrough.apk`).
+Formerly Beats Passthrough; package `com.tookus.beatspassthrough` and repo/updater URL unchanged so updates install over older versions.
 
 ## License
 

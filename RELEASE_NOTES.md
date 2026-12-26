@@ -1,4 +1,8 @@
-# Beats Passthrough releases
+# SurroundMe releases
+
+## v1.7
+- New name: SurroundMe (formerly Beats Passthrough) — same app, updates install right over the old version.
+- Hear the room through any Bluetooth headphones with a mic; new generic headphones icon, no brand logo.
 
 ## v1.6
 - Works with any Bluetooth headphones that have a mic — Beats, AirPods, Sony, Bose and more (generic SCO/HFP + BLE headset detection, any brand).

@@ -37,7 +37,7 @@ public class InstallResultReceiver extends BroadcastReceiver {
         }
         if (status == PackageInstaller.STATUS_SUCCESS) {
             record(ctx, "success", false);
-            Toast.makeText(ctx, "Beats Passthrough updated",
+            Toast.makeText(ctx, "SurroundMe updated",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -59,7 +59,7 @@ public class InstallResultReceiver extends BroadcastReceiver {
                     "Android refused the update: " + result
                     + ".\n\nIf it mentions a signature/certificate "
                     + "mismatch, the installed copy was signed with a "
-                    + "different key: uninstall Beats Passthrough, then install the new version.");
+                    + "different key: uninstall SurroundMe, then install the new version.");
             e.apply();
         } catch (Exception ignored) {}
     }

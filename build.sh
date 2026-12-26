@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Beats Passthrough APK without Gradle: aapt2 + javac + d8 + zipalign + apksigner
+# Build SurroundMe APK (formerly Beats Passthrough; package/repo unchanged) without Gradle: aapt2 + javac + d8 + zipalign + apksigner
 set -e
 cd "$(dirname "$0")"
 export JAVA_HOME="$HOME/workspace/tools/jdk17"
@@ -11,8 +11,8 @@ export JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$PWD/build-tmp"
 rm -rf build-tmp
 mkdir -p build-tmp/classes build-tmp/dex
 
-# Launcher icon: headphones listening to sound waves around them,
-# drawn b-in-circle on the ear cup (vector-style, not a copied asset).
+# Launcher icon: generic headphones listening to sound waves around them,
+# flat simple shapes, no brand logo (non-AI look).
 python3 - <<'PYEOF'
 from PIL import Image, ImageDraw, ImageFont
 import os, math
@@ -44,13 +44,9 @@ def draw_icon(S):
     for x0 in (0.165,0.665):
         dr.rounded_rectangle([S*x0,S*0.46,S*(x0+0.17),S*0.80],radius=S*0.07,fill=white)
         dr.rounded_rectangle([S*(x0+0.02),S*0.49,S*(x0+0.15),S*0.77],radius=S*0.05,fill=dark)
-    # b-in-circle on right ear cup (drawn)
-    bx,by,br=S*0.75,S*0.63,S*0.058
-    dr.ellipse([bx-br,by-br,bx+br,by+br],outline=green,width=max(3,int(S*0.016)))
-    # lowercase b: stem + bowl
-    lw=max(3,int(S*0.018))
-    dr.line([(bx-br*0.35,by-br*0.62),(bx-br*0.35,by+br*0.62)],fill=green,width=lw)
-    dr.ellipse([bx-br*0.35,by-br*0.05,bx+br*0.55,by+br*0.62],outline=green,width=lw)
+    # generic ear-cup dot (no brand logo)
+    dr.ellipse([S*0.72,S*0.60,S*0.78,S*0.66],fill=green)
+    dr.ellipse([S*0.22,S*0.60,S*0.28,S*0.66],fill=green)
     # center dot / mic point
     dr.ellipse([cx-S*0.022,cy-S*0.022,cx+S*0.022,cy+S*0.022],fill=green)
     return im
@@ -70,7 +66,7 @@ PYEOF
 "$BT/aapt2" compile --dir res -o build-tmp/res.zip
 "$BT/aapt2" link -o build-tmp/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml \
   build-tmp/res.zip --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 7 --version-name 1.6
+  --version-code 8 --version-name 1.7
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -source 17 -target 17 -cp "$AJAR" \
   -d build-tmp/classes src/com/tookus/beatspassthrough/*.java
 "$BT/d8" --lib "$AJAR" --min-api 26 --output build-tmp/dex \
@@ -92,8 +88,11 @@ fi
 PASS=$(cat release/keystore-password.txt)
 "$BT/apksigner" sign --ks release/beats-passthrough.keystore \
   --ks-key-alias beatspassthrough --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out "$HOME/workspace/your_files/Beats-Passthrough.apk" build-tmp/aligned.apk
-"$BT/apksigner" verify --verbose "$HOME/workspace/your_files/Beats-Passthrough.apk" | head -6
-"$BT/aapt2" dump badging "$HOME/workspace/your_files/Beats-Passthrough.apk" | head -8
-ls -lh "$HOME/workspace/your_files/Beats-Passthrough.apk"
-sha256sum "$HOME/workspace/your_files/Beats-Passthrough.apk"
+  --out "$HOME/workspace/your_files/SurroundMe.apk" build-tmp/aligned.apk
+"$BT/apksigner" verify --verbose "$HOME/workspace/your_files/SurroundMe.apk" | head -6
+"$BT/aapt2" dump badging "$HOME/workspace/your_files/SurroundMe.apk" | head -8
+ls -lh "$HOME/workspace/your_files/SurroundMe.apk"
+sha256sum "$HOME/workspace/your_files/SurroundMe.apk"
+
+cp "$HOME/workspace/your_files/SurroundMe.apk" "$HOME/workspace/your_files/Beats-Passthrough.apk"
+ls -lh "$HOME/workspace/your_files/SurroundMe.apk"

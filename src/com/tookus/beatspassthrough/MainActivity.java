@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
         root.setPadding(dp(22), dp(28), dp(22), dp(28));
         scroll.addView(root);
 
-        root.addView(text("Beats Passthrough", 30, TEXT, true));
+        root.addView(text("SurroundMe", 30, TEXT, true));
         TextView sub = text("Hear the room through any Bluetooth headphones", 15, MUTED, false);
         sub.setPadding(0, dp(4), 0, dp(18));
         root.addView(sub);
@@ -408,9 +408,9 @@ public class MainActivity extends Activity {
         LinearLayout updatesCard = card();
         updatesCard.addView(text("Updates", 17, TEXT, true));
         updateText = text("Current version: " + currentVersionName()
-                + "\nWhat's new in 1.5:\n"
-                + "• Low delay Headphone mic: voices feel in sync.\n"
-                + "• Smallest buffers, lighter cleanup.",
+                + "\nWhat's new in 1.7:\n"
+                + "• New name: SurroundMe, same app.\n"
+                + "• Any Bluetooth headphones with a mic.",
                 14, MUTED, false);
         updateText.setPadding(0, dp(8), 0, dp(10));
         updateText.setLineSpacing(0, 1.3f);
@@ -704,7 +704,7 @@ public class MainActivity extends Activity {
                 c.setReadTimeout(15000);
                 c.setRequestProperty("Accept", "application/vnd.github+json");
                 c.setRequestProperty("User-Agent",
-                        "BeatsPassthrough/" + currentVersionName() + " (Android)");
+                        "SurroundMe/" + currentVersionName() + " (Android)");
                 int code = c.getResponseCode();
                 if (code != 200) throw new Exception("GitHub returned " + code);
                 StringBuilder sb = new StringBuilder();
@@ -801,7 +801,7 @@ public class MainActivity extends Activity {
                 c.setReadTimeout(30000);
                 c.setInstanceFollowRedirects(true);
                 c.setRequestProperty("User-Agent",
-                        "BeatsPassthrough/" + currentVersionName() + " (Android)");
+                        "SurroundMe/" + currentVersionName() + " (Android)");
                 if (c.getResponseCode() != 200)
                     throw new Exception("download returned "
                             + c.getResponseCode());
@@ -890,9 +890,9 @@ public class MainActivity extends Activity {
         if (!getPackageManager().canRequestPackageInstalls()) {
             pendingInstallPath = apk.getAbsolutePath();
             new AlertDialog.Builder(this)
-                    .setTitle("Allow installs from Beats Passthrough?")
-                    .setMessage("Android needs your OK before Beats "
-                            + "Passthrough can install its own update. On "
+                    .setTitle("Allow installs from SurroundMe?")
+                    .setMessage("Android needs your OK before SurroundMe "
+                            + "can install its own update. On "
                             + "the next screen, turn on “Allow from this "
                             + "source”, then come back — the update is "
                             + "already downloaded.")
@@ -937,7 +937,7 @@ public class MainActivity extends Activity {
                     installer.openSession(sessionId);
             try {
                 OutputStream out = session.openWrite(
-                        "beats-passthrough.apk", 0, apk.length());
+                        "surroundme.apk", 0, apk.length());
                 try (InputStream in = new FileInputStream(apk)) {
                     byte[] buf = new byte[65536]; int n;
                     while ((n = in.read(buf)) > 0) out.write(buf, 0, n);

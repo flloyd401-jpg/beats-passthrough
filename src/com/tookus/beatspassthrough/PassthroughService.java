@@ -250,7 +250,7 @@ public class PassthroughService extends Service {
             // mic capture + Bluetooth audio flowing in doze. No alarms,
             // no network, nothing else wakes the device.
             if (wakeLock == null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BeatsPassthrough:audio");
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SurroundMe:audio");
                 wakeLock.setReferenceCounted(false);
             }
             if (!wakeLock.isHeld()) wakeLock.acquire();
@@ -693,7 +693,7 @@ public class PassthroughService extends Service {
         PendingIntent stopPi = PendingIntent.getService(this, 1, stop,
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Beats Passthrough on")
+                .setContentTitle("SurroundMe on")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentIntent(openPi)

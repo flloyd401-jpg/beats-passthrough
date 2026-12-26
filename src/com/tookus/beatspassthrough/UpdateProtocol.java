@@ -196,6 +196,6 @@ public final class UpdateProtocol {
         String v = normalizeVersion(version)
                 .replaceAll("[^A-Za-z0-9._-]", "_");
         if (v.isEmpty()) v = "latest";
-        return "beats-passthrough-" + v + ".apk";
+        return "surroundme-" + v + ".apk";
     }
 }
