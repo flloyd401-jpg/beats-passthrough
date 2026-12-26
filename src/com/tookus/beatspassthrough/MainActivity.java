@@ -168,7 +168,7 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         root.addView(text("Beats Passthrough", 30, TEXT, true));
-        TextView sub = text("Hear the room around you through your Studio3", 15, MUTED, false);
+        TextView sub = text("Hear the room through any Bluetooth headphones", 15, MUTED, false);
         sub.setPadding(0, dp(4), 0, dp(18));
         root.addView(sub);
 
@@ -177,12 +177,12 @@ public class MainActivity extends Activity {
             LinearLayout guide = card();
             guide.addView(text("Getting started", 18, TEXT, true));
             TextView steps = text(
-                    "1. Connect your Beats Studio3 to this phone.\n"
-                    + "2. Turn noise cancelling (ANC) OFF on the Beats — "
-                    + "double-press the power button until you hear the tone.\n"
-                    + "3. Pick Beats mic or Phone mic below, then tap the "
+                    "1. Connect your Bluetooth headphones — Beats, AirPods, Sony, Bose, any with a mic.\n"
+                    + "2. If they have noise cancelling (ANC), turn it OFF — "
+                    + "on Beats, double-press the power button until you hear the tone.\n"
+                    + "3. Pick Headphone mic or Phone mic below, then tap the "
                     + "big green button.\n\n"
-                    + "Phone mic sounds clearer with music. Beats mic hears "
+                    + "Phone mic sounds clearer with music. Headphone mic hears "
                     + "from your ears, but music pauses.",
                     15, MUTED, false);
             steps.setPadding(0, dp(8), 0, dp(12));
@@ -239,9 +239,9 @@ public class MainActivity extends Activity {
         LinearLayout micRow = new LinearLayout(this);
         micRow.setOrientation(LinearLayout.HORIZONTAL);
         micRow.setPadding(0, dp(12), 0, dp(8));
-        String[] micNames = {"Beats mic", "Phone mic"};
+        String[] micNames = {"Headphone mic", "Phone mic"};
         for (int i = 0; i < 2; i++) {
-            final int mode = i == 0 ? 1 : 0; // Beats first, one tap away
+            final int mode = i == 0 ? 1 : 0; // Headphone first, one tap away
             Button b = new Button(this);
             b.setAllCaps(false);
             b.setTextSize(16);
@@ -353,18 +353,18 @@ public class MainActivity extends Activity {
         LinearLayout lowRow = new LinearLayout(this);
         lowRow.setOrientation(LinearLayout.HORIZONTAL);
         lowRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView lowTitle = text("Low delay (Beats mic)", 15, TEXT, false);
+        TextView lowTitle = text("Low delay (Headphone mic)", 15, TEXT, false);
         lowTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         lowRow.addView(lowTitle);
         Switch lowSwitch = new Switch(this);
         lowSwitch.setChecked(PassthroughService.lowLatency);
-        lowSwitch.setContentDescription("Low delay Beats mic");
+        lowSwitch.setContentDescription("Low delay headphone mic");
         lowSwitch.setOnCheckedChangeListener((v, checked) -> {
             PassthroughService.lowLatency = checked;
             prefs.edit().putBoolean("low_latency", checked).apply();
             Toast.makeText(this, checked
-                    ? "Low delay on — fastest Beats mic, uses a bit more battery"
+                    ? "Low delay on — fastest headphone mic, uses a bit more battery"
                     : "Low delay off — gentler battery, more delay", Toast.LENGTH_SHORT).show();
             if (PassthroughService.running) startService(new Intent(this, PassthroughService.class)
                     .setAction(PassthroughService.ACTION_RESTART));
@@ -372,7 +372,7 @@ public class MainActivity extends Activity {
         lowRow.addView(lowSwitch);
         enhancedCard.addView(lowRow);
         TextView lowHint = text("On by default: smallest buffers so voices feel "
-                + "in sync. Uses a bit more phone + Beats battery.", 14, MUTED, false);
+                + "in sync. Uses a bit more phone + headphone battery.", 14, MUTED, false);
         enhancedCard.addView(lowHint);
         root.addView(enhancedCard);
 
@@ -409,7 +409,7 @@ public class MainActivity extends Activity {
         updatesCard.addView(text("Updates", 17, TEXT, true));
         updateText = text("Current version: " + currentVersionName()
                 + "\nWhat's new in 1.5:\n"
-                + "• Low delay Beats mic: voices feel in sync.\n"
+                + "• Low delay Headphone mic: voices feel in sync.\n"
                 + "• Smallest buffers, lighter cleanup.",
                 14, MUTED, false);
         updateText.setPadding(0, dp(8), 0, dp(10));
@@ -447,14 +447,14 @@ public class MainActivity extends Activity {
                 "Good to know\n"
                 + "• Works with the screen off — use the notification to stop.\n"
                 + "• Phone mic: music usually keeps playing underneath.\n"
-                + "• Beats mic: music pauses and sound is call-quality, "
+                + "• Headphone mic: music pauses and sound is call-quality, "
                 + "but it hears from your ears.\n"
                 + "• Sound is a split-second behind real life (Bluetooth). "
                 + "Voices may feel slightly echoey — that's normal.\n"
                 + "• Phone mic: keep the phone uncovered, out of your pocket.\n"
-                + "• It stops by itself if your Beats disconnect, and after 15 "
+                + "• It stops by itself if your headphones disconnect, and after 15 "
                 + "minutes of quiet (saves both batteries).\n"
-                + "• Phone mic is gentlest on Beats battery; Beats mic "
+                + "• Phone mic is gentlest on headphone battery; Headphone mic "
                 + "uses call-link power, minimized.",
                 14, MUTED, false);
         tips.setLineSpacing(0, 1.3f);
@@ -477,14 +477,14 @@ public class MainActivity extends Activity {
         updateBatteryText();
         if (!PassthroughService.running) {
             Toast.makeText(this, mode == 1
-                    ? "Beats mic uses more Beats battery (call link), kept as low as possible"
-                    : "Phone mic is gentlest on Beats battery",
+                    ? "Headphone mic uses more headphone battery (call link), kept as low as possible"
+                    : "Phone mic is gentlest on headphone battery",
                     Toast.LENGTH_LONG).show();
         }
         if (PassthroughService.running) {
             Toast.makeText(this, mode == 1
-                    ? "Switching to Beats mic — uses more Beats battery (call link)"
-                    : "Switching to Phone mic — gentlest on Beats battery",
+                    ? "Switching to Headphone mic — uses more headphone battery (call link)"
+                    : "Switching to Phone mic — gentlest on headphone battery",
                     Toast.LENGTH_LONG).show();
             startService(new Intent(this, PassthroughService.class)
                     .setAction(PassthroughService.ACTION_RESTART));
@@ -494,7 +494,7 @@ public class MainActivity extends Activity {
 
     private void updateMicButtons() {
         boolean beats = PassthroughService.micMode == 1;
-        String[] names = {"Beats mic", "Phone mic"};
+        String[] names = {"Headphone mic", "Phone mic"};
         boolean[] sel = {beats, !beats};
         for (int i = 0; i < 2; i++) {
             micBtns[i].setText((sel[i] ? "✓ " : "") + names[i]);
@@ -502,12 +502,12 @@ public class MainActivity extends Activity {
             micBtns[i].setTextColor(sel[i] ? Color.BLACK : TEXT);
         }
         micHint.setText(beats
-                ? "Hears from the mics on your Beats. Music will pause and "
+                ? "Hears from the mic on your headphones (Beats, AirPods, any brand). Music will pause and "
                         + "sound is call-quality — that's the Bluetooth call link. "
-                        + "It uses more Beats battery than Phone mic (like a "
+                        + "It uses more headphone battery than Phone mic (like a "
                         + "phone call does), kept as low as possible."
                 : "Clearer sound, music keeps playing, and easiest on your "
-                        + "Beats battery. Keep the phone uncovered so it can "
+                        + "headphone battery. Keep the phone uncovered so it can "
                         + "hear the room.");
     }
 
@@ -528,7 +528,7 @@ public class MainActivity extends Activity {
     private void updateEnhancedText() {
         if (enhancedText == null) return;
         enhancedText.setText(PassthroughService.enhanced
-                ? "On — cleans up the Beats mic on the phone: cuts fan/room "
+                ? "On — cleans up the Headphone mic on the phone: cuts fan/room "
                         + "noise and wind, lifts voices, evens out loud and "
                         + "quiet. Flip it off and on to hear the difference."
                 : "Off — plain passthrough, no cleanup. Turn on for clearer "
@@ -544,11 +544,11 @@ public class MainActivity extends Activity {
                     + khz + " kHz), bigger buffers, screen-off friendly. "
                     + "Roughly 1–2% battery per hour. "
                     + (PassthroughService.micMode == 1 && PassthroughService.lowLatency
-                            ? "Beats mic still uses Low delay (a bit more battery) so voices stay in sync."
+                            ? "Headphone mic still uses Low delay (a bit more battery) so voices stay in sync."
                             : "Sound is a little more delayed than High quality."));
         } else {
             batteryText.setText(PassthroughService.micMode == 1
-                    ? "Off — High quality. Beats mic stays call-quality "
+                    ? "Off — High quality. Headphone mic stays call-quality "
                             + "(16 kHz) either way; roughly 3–5% battery per hour."
                     : "Off — High quality. Full 48 kHz sound and the "
                             + "shortest delay, but roughly 3–5% battery per hour.");
@@ -581,16 +581,8 @@ public class MainActivity extends Activity {
 
     private String bluetoothHeadphonesNow() {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-            int t = d.getType();
-            if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-                    || t == AudioDeviceInfo.TYPE_BLE_HEADSET
-                    || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) {
-                CharSequence n = d.getProductName();
-                return (n != null && n.length() > 0) ? n.toString() : "Bluetooth headphones";
-            }
-        }
-        return null;
+        // Any brand: A2DP/SCO/BLE output + SCO/BLE mic input, by real name.
+        return PassthroughService.detectHeadset(am);
     }
 
     private void refresh() {
@@ -609,7 +601,7 @@ public class MainActivity extends Activity {
             status = "On — you're hearing the room";
             statusColor = ACCENT;
             String route = PassthroughService.routeText;
-            detail = route.startsWith("WARNING") || route.startsWith("Beats mic")
+            detail = route.startsWith("WARNING") || route.startsWith("Headphone mic")
                     || route.startsWith("Connecting")
                     ? route + " · " + PassthroughService.modeText + ". " + PassthroughService.latencyText + "."
                     : "Playing into " + (bt != null ? bt : "your headphones")
@@ -621,14 +613,15 @@ public class MainActivity extends Activity {
             String stopped = PassthroughService.routeText;
             detail = stopped.startsWith("Stopped")
                     ? stopped + ". Tap Start when they're back."
-                    : PassthroughService.micMode == 1
-                            ? "Remember: ANC off on the Beats. Music will pause "
-                                    + "while the Beats mic is on."
-                            : "Remember: ANC off on the Beats, phone mic uncovered.";
+                    : !PassthroughService.headphoneMicAvailable
+                            ? "No headphone mic found on " + bt + " — Phone mic will be used. ANC off, phone uncovered."
+                            : PassthroughService.micMode == 1
+                            ? "Headphone mic found. ANC off on your headphones; music will pause while it is on."
+                            : "Headphone mic found. ANC off on your headphones, phone mic uncovered.";
         } else {
-            status = "Connect your Beats first";
+            status = "Connect your headphones first";
             statusColor = RED;
-            detail = "No Bluetooth headphones found. Connect the Studio3, "
+            detail = "No Bluetooth headphones found. Connect them (Beats, AirPods, any brand), "
                     + "then tap Start.";
         }
         if (!status.equals(lastStatus)) {
@@ -656,7 +649,7 @@ public class MainActivity extends Activity {
                 return;
             }
             if (bluetoothHeadphones() == null) {
-                Toast.makeText(this, "Connect your Beats first — otherwise this "
+                Toast.makeText(this, "Connect your headphones first — otherwise this "
                         + "plays on the phone speaker", Toast.LENGTH_LONG).show();
             }
             Intent i = new Intent(this, PassthroughService.class)

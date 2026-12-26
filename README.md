@@ -2,26 +2,29 @@
 
 ![Beats Passthrough icon](docs/icon.png)
 
-Transparency-style active passthrough for Beats Studio3 (which has ANC but no
-transparency mode and signed/closed firmware): the phone microphone picks up
-the room and plays it into the Bluetooth headphones with the lowest latency
-Android allows.
+Transparency-style active passthrough for **any Bluetooth headphones with a
+mic** — Beats (e.g. Studio3, which has ANC but no transparency mode), Apple
+AirPods and other Apple headphones, Sony, Bose and any other brand. Generic
+SCO/HFP + BLE headset detection shows the connected headphones by name and
+whether a headphone mic was found; if there is no mic it falls back to the
+phone microphone, which picks up the room and plays it into the headphones
+with the lowest latency Android allows.
 
 - Package: `com.tookus.beatspassthrough`, minSdk 26, targetSdk 34
 - In-app updates from GitHub releases (flloyd401-jpg/beats-passthrough): auto-check ~40s after opening (default on), manual check, what's-new latest only, PackageInstaller install with signature verification.
 - Latest release: https://github.com/flloyd401-jpg/beats-passthrough/releases/latest
-- Low delay Beats mic ON by default (v1.5): 256-frame chunks, smallest buffers, low-latency output, lighter 256-point cleanup. Uses a bit more battery; toggle off for gentler battery/more delay.
+- Low delay Headphone mic ON by default (v1.5): 256-frame chunks, smallest buffers, low-latency output, lighter 256-point cleanup. Uses a bit more battery; toggle off for gentler battery/more delay.
 - Enhanced sound ON by default (A/B toggle): FFT spectral noise
   suppression (minima-tracked noise estimate, Wiener gain, smoothing),
   wind/rumble cut, de-mud dip 200-400 Hz, presence lift 2-5 kHz, slow
-  AGC, adaptive noise gate, peak limiter. Beats mic is 16 kHz mSBC, so
+  AGC, adaptive noise gate, peak limiter. Headphone mic is 16 kHz mSBC, so
   enhancement cleans within that ceiling — it cannot invent detail above
   ~8 kHz. Conversation is the clarity preset/default.
-- Beats battery: Phone mic (A2DP) is gentlest on the Beats. Beats mic
+- headphone battery: Phone mic (A2DP) is gentlest on the headphones. Headphone mic
   inherently uses Bluetooth call-link power (like a phone call); minimized
   with Battery Saver buffers, no polling/keepalives, disconnect auto-stop,
   and stop-after-15-minutes-of-quiet (default on, toggleable).
-- Mic choice: Phone mic (default, A2DP, music mixes) or Beats mic
+- Mic choice: Phone mic (default, A2DP, music mixes) or Headphone mic
   (Bluetooth HFP/SCO call link, VOICE_COMMUNICATION, 16 kHz mSBC;
   music pauses, call-quality; 6 s connect timeout falls back to phone mic
   with a plain status). Choice remembered.
@@ -29,7 +32,7 @@ Android allows.
   lifting 2-5 kHz, limiter only on peaks (0.88), Conversation/Room
   24 kHz in Battery Saver.
 - Battery Saver ON by default (ultra low power): adaptive sample rate
-  (24 kHz Conversation/Room, 16 kHz Outdoors/Beats mic), 1024-frame chunks, ~4-chunk
+  (24 kHz Conversation/Room, 16 kHz Outdoors/Headphone mic), 1024-frame chunks, ~4-chunk
   buffers, mono in/out, deep-buffer output, normal audio priority, level
   meter ~4x/sec, UI poll 1x/sec. Rough estimate 1-2% battery/hour.
 - Battery Saver OFF = High quality: 48 kHz, 512-frame chunks, low-latency
@@ -46,19 +49,15 @@ Android allows.
 
 ## Limits (honest)
 
-- The mic is the phone's, not the headphones': keep the phone out of a
-  pocket, mic unobstructed, ideally chest/desk height. Stereo direction
-  cues are lost (mono mic duplicated to both ears).
+- Phone-mic mode: keep the phone out of a pocket, mic unobstructed, ideally chest/desk height. Headphone-mic mode hears from your ears. Stereo direction cues are lost (mono).
 - Bluetooth A2DP adds roughly 100–200 ms on top of phone buffers (~20–40 ms High quality; Battery Saver adds roughly 60–130 ms more from larger chunks/buffers)
   buffers. Voices will feel slightly delayed/echoey against ANC leakage;
-  this is a hardware/codec limit, not fixable in software on Studio3.
+  this is a hardware/codec limit, not fixable in software over Bluetooth.
 - Feedback: the limiter caps runaway, but at high gain with the phone near
   an ear cup you can still get squeal. Start at 100% and raise slowly.
 - Music: passthrough is a media stream, so it normally mixes with music
   apps. Some apps duck or pause when the mic opens; that is their choice.
-- This does not modify the Beats firmware; ANC stays as-is. Turn ANC OFF on the Studio3 for passthrough (double-press power); ANC on fights the passthrough. Originally: turn ANC on
-  for the full effect, or on to blend with
-  natural leakage.
+- This does not modify headphone firmware; ANC stays as-is. Turn ANC OFF for passthrough (Beats Studio3: double-press power); ANC on fights the passthrough.
 
 ## Build
 

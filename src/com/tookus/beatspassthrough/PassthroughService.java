@@ -54,10 +54,12 @@ public class PassthroughService extends Service {
     public static volatile boolean limiting = false;
     public static volatile int preset = 0; // 0 Conversation, 1 Room, 2 Outdoors
     public static volatile boolean batterySaver = true;
-    public static volatile int micMode = 0; // 0 Phone mic, 1 Beats mic (SCO)
+    public static volatile int micMode = 0; // 0 Phone mic, 1 Headphone mic (SCO/HFP, any brand)
+    public static volatile String headsetName = ""; // connected BT headphones, any brand
+    public static volatile boolean headphoneMicAvailable = false;
     public static volatile boolean enhanced = true; // Enhanced sound DSP (A/B)
     public static volatile boolean quietAutoStop = true; // stop after long quiet
-    public static volatile boolean lowLatency = true; // Beats mic: smallest buffers by default
+    public static volatile boolean lowLatency = true; // Headphone mic: smallest buffers by default
     public static volatile String latencyText = "";
 
     private final Object lock = new Object();
@@ -178,7 +180,7 @@ public class PassthroughService extends Service {
     }
 
     private String notificationText() {
-        String mic = micMode == 1 ? "your Beats mic" : "your phone mic";
+        String mic = micMode == 1 ? "your headphone mic" : "your phone mic";
         return (micMode == 1 && lowLatency)
                 ? "Listening through " + mic + " · Low delay"
                 : batterySaver
@@ -267,7 +269,8 @@ public class PassthroughService extends Service {
     private volatile boolean scoConnected = false;
     private BroadcastReceiver scoReceiver;
 
-    /** Try to bring up the Bluetooth call link (HFP/SCO) for the Beats mic.
+    /** Try to bring up the Bluetooth call link (HFP/SCO) for the headphone mic
+     *  (any brand: Beats, AirPods, Sony, Bose, …).
      *  Returns true when SCO audio is actually connected. */
     private boolean startSco(AudioManager am) {
         scoConnected = am.isBluetoothScoOn();
@@ -281,12 +284,13 @@ public class PassthroughService extends Service {
         };
         registerReceiver(scoReceiver,
                 new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED));
-        routeText = "Connecting to your Beats mic…";
+        routeText = "Connecting to your headphone mic…";
         try {
             am.setMode(AudioManager.MODE_IN_COMMUNICATION);
             if (Build.VERSION.SDK_INT >= 31) {
                 for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
-                    if (d.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                    if (d.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            || d.getType() == AudioDeviceInfo.TYPE_BLE_HEADSET) {
                         am.setCommunicationDevice(d);
                         break;
                     }
@@ -320,6 +324,39 @@ public class PassthroughService extends Service {
         scoConnected = false;
     }
 
+    /** Any-brand Bluetooth headset detection: name + whether it exposes a
+     *  mic (SCO/HFP or BLE headset input). Works for Beats, AirPods, Sony,
+     *  Bose and any other Bluetooth headphones with a mic. */
+    public static String detectHeadset(AudioManager am) {
+        String name = null;
+        boolean mic = false;
+        try {
+            for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                int t = d.getType();
+                if (t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || t == AudioDeviceInfo.TYPE_BLE_HEADSET) {
+                    mic = true;
+                    CharSequence n = d.getProductName();
+                    if (n != null && n.length() > 0) name = n.toString();
+                }
+            }
+            for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                int t = d.getType();
+                if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || t == AudioDeviceInfo.TYPE_BLE_HEADSET
+                        || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) {
+                    CharSequence n = d.getProductName();
+                    if (name == null && n != null && n.length() > 0) name = n.toString();
+                    else if (name == null) name = "Bluetooth headphones";
+                }
+            }
+        } catch (Exception ignored) {}
+        headsetName = name != null ? name : "";
+        headphoneMicAvailable = mic;
+        return name;
+    }
+
     private AudioDeviceInfo findDevice(AudioManager am, int type, boolean output) {
         for (AudioDeviceInfo d : am.getDevices(output
                 ? AudioManager.GET_DEVICES_OUTPUTS : AudioManager.GET_DEVICES_INPUTS)) {
@@ -338,13 +375,14 @@ public class PassthroughService extends Service {
                 ? Process.THREAD_PRIORITY_AUDIO
                 : Process.THREAD_PRIORITY_URGENT_AUDIO);
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        detectHeadset(am);
 
         boolean scoUp = false;
         if (beatsMic) {
             scoUp = startSco(am);
             if (!scoUp && !stopFlag) {
                 // Plain fallback: keep hearing the room via the phone.
-                routeText = "Beats mic didn't connect — using your phone mic instead";
+                routeText = "Headphone mic didn't connect — using your phone mic instead";
                 stopSco(am);
                 beatsMic = false;
             }
@@ -358,14 +396,14 @@ public class PassthroughService extends Service {
         int source;
         if (beatsMic) {
             source = MediaRecorder.AudioSource.VOICE_COMMUNICATION;
-            sourceText = "Beats mic";
+            sourceText = "Headphone mic";
         } else {
             source = pickSource(am);
             sourceText = source == MediaRecorder.AudioSource.UNPROCESSED ? "Phone mic"
                     : source == MediaRecorder.AudioSource.VOICE_RECOGNITION ? "Phone mic"
                     : "Phone mic";
         }
-        modeText = (beatsMic ? "Beats mic · " : "Phone mic · ")
+        modeText = (beatsMic ? "Headphone mic · " : "Phone mic · ")
                 + (enhanced ? "Enhanced · " : "")
                 + (beatsLow ? "Low delay · " : saver ? "Battery Saver · " : "High quality · ")
                 + (sampleRate / 1000) + " kHz";
@@ -400,6 +438,7 @@ public class PassthroughService extends Service {
         }
         if (beatsMic) {
             AudioDeviceInfo scoIn = findDevice(am, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, false);
+            if (scoIn == null) scoIn = findDevice(am, AudioDeviceInfo.TYPE_BLE_HEADSET, false);
             if (scoIn != null) record.setPreferredDevice(scoIn);
         }
 
@@ -434,13 +473,14 @@ public class PassthroughService extends Service {
 
         if (beatsMic) {
             AudioDeviceInfo scoOut = findDevice(am, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, true);
+            if (scoOut == null) scoOut = findDevice(am, AudioDeviceInfo.TYPE_BLE_HEADSET, true);
             if (scoOut != null) track.setPreferredDevice(scoOut);
-            routeText = "Beats mic on — music pauses in this mode";
-        } else if (!routeText.startsWith("Beats mic didn't")) {
+            routeText = "Headphone mic on — music pauses in this mode";
+        } else if (!routeText.startsWith("Headphone mic didn't")) {
             pinBluetoothOutput(am, track);
         } else {
             pinBluetoothOutput(am, track);
-            routeText = "Beats mic didn't connect — using your phone mic instead";
+            routeText = "Headphone mic didn't connect — using your phone mic instead";
         }
         if (beatsLow) {
             try { track.setBufferSizeInFrames(frames); } catch (Exception ignored) {}
@@ -491,7 +531,7 @@ public class PassthroughService extends Service {
                 if (enhanced != dspOn) {
                     dspOn = enhanced;
                     dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver, beatsLow);
-                    modeText = (beatsMic ? "Beats mic · " : "Phone mic · ")
+                    modeText = (beatsMic ? "Headphone mic · " : "Phone mic · ")
                             + (dspOn ? "Enhanced · " : "")
                             + (beatsLow ? "Low delay · " : saver ? "Battery Saver · " : "High quality · ")
                             + (sampleRate / 1000) + " kHz";
@@ -558,10 +598,10 @@ public class PassthroughService extends Service {
                 long now = System.currentTimeMillis();
                 if (!beatsMic && now - lastRouteCheck > routeCheckMs) {
                     lastRouteCheck = now;
-                    boolean fellBack = routeText.startsWith("Beats mic didn't");
+                    boolean fellBack = routeText.startsWith("Headphone mic didn't");
                     pinBluetoothOutput(am, track);
                     if (fellBack) routeText =
-                            "Beats mic didn't connect — using your phone mic instead";
+                            "Headphone mic didn't connect — using your phone mic instead";
                 }
             }
         } catch (Exception e) {
@@ -625,7 +665,7 @@ public class PassthroughService extends Service {
         } else {
             routeText = "WARNING: no Bluetooth headphones found — "
                     + "sound may play on the phone speaker (feedback risk). "
-                    + "Connect the Studio3 first.";
+                    + "Connect your headphones first.";
         }
     }
 
