@@ -2,7 +2,7 @@
 
 ![SurroundMe icon](docs/icon.png)
 
-Hear the room through any Bluetooth headphones.
+Hear the surroundings around you, in any situation and environment.
 
 Transparency-style active passthrough for **any Bluetooth headphones with a
 mic** — Beats (e.g. Studio3, which has ANC but no transparency mode), Apple
@@ -16,13 +16,35 @@ with the lowest latency Android allows.
 - In-app updates from GitHub releases (flloyd401-jpg/beats-passthrough): auto-check ~40s after opening (default on), manual check, what's-new latest only, PackageInstaller install with signature verification (classic installer intent on Android 4.4, TLS 1.2 explicitly enabled there for GitHub).
 - Old Android / old Bluetooth (v1.8): minSdk 19. API 23+ code (AudioDeviceInfo/Callback, builders, preferred-device pinning) isolated in Api23, notification channels in Api26, communication-device/BLE routing in Api31; older versions use Bluetooth HEADSET/A2DP profile detection, ACL-disconnect auto-stop, legacy AudioRecord/AudioTrack constructors and stream routing. Headphone mic retries 16 kHz mSBC -> 8 kHz CVSD; phone mic retries 48/44.1/16/8 kHz and UNPROCESSED -> VOICE_RECOGNITION -> MIC sources. A2DP codec (SBC/AAC/etc.) is negotiated by the Bluetooth stack; Android gives apps no codec choice. Degraded on old versions: no BLE/LE Audio routing pre-Android 12, no per-device pinning pre-Android 6, 8 kHz CVSD is duller, update checks need the old cert store to trust GitHub.
 - Latest release: https://github.com/flloyd401-jpg/beats-passthrough/releases/latest
-- Low delay Headphone mic ON by default (v1.5): 256-frame chunks, smallest buffers, low-latency output, lighter 256-point cleanup. Uses a bit more battery; toggle off for gentler battery/more delay.
-- Enhanced sound ON by default (A/B toggle): FFT spectral noise
-  suppression (minima-tracked noise estimate, Wiener gain, smoothing),
-  wind/rumble cut, de-mud dip 200-400 Hz, presence lift 2-5 kHz, slow
-  AGC, adaptive noise gate, peak limiter. Headphone mic is 16 kHz mSBC, so
-  enhancement cleans within that ceiling — it cannot invent detail above
-  ~8 kHz. Conversation is the clarity preset/default.
+- Low delay ON by default for BOTH mics (v1.9, aggressive): 128-256
+  frame chunks (~5-8 ms), minimum mic/output buffers, low-latency
+  AudioTrack, urgent audio thread, 128-point cleanup FFT (256 @48 kHz),
+  no extra queueing. Uses a bit more phone + headphone battery; toggle
+  off for gentler battery/more delay. Bluetooth link delay itself
+  (A2DP ~100-200 ms, SCO call link) cannot be removed in software.
+- Enhanced sound ON by default (A/B toggle, v1.9 clarity chain): FFT
+  spectral noise suppression (minima-tracked, speech-presence-gated noise
+  estimate; decision-directed a-priori-SNR gain, Ephraim-Malah family),
+  wind/rumble cut, stronger de-mud dip 200-400 Hz, presence lift 2-5 kHz
+  plus consonant lift ~5.5 kHz, careful harmonic exciter (soft-saturated
+  high-passed copy mixed low, voice-gated) that adds back brightness the
+  dull call link strips, AGC (faster up than down), adaptive noise gate,
+  peak limiter. Same chain for Beats, AirPods, Sony, Bose, any headphone
+  mic, and the phone mic. Headphone mic is 16 kHz mSBC, so enhancement
+  cleans within that ceiling — it cannot invent detail above ~8 kHz.
+  Conversation is the clarity preset/default.
+- Dual mic (v1.9, toggle, on by default with Headphone mic): headphone
+  mic + phone mic captured simultaneously, phone signal delayed by the
+  offset found via normalized cross-correlation (search 0-220 ms,
+  speech-band differenced, re-estimated periodically; coarser/cheaper in
+  Battery Saver), RMS level-matched and blended up to ~40% weighted by
+  correlation confidence (held back when no clear match). Phone mic is
+  pinned to the built-in mic on Android 6+; any failure falls back to
+  headphone mic only with a plain status. Honest hardware note: a
+  Bluetooth headset sends ONE mono mix — its own multiple mics are
+  combined inside the headphones before sending, and Android never sees
+  them separately, so no app can combine those individually. Dual mic
+  adds the phone as the second ear instead. Uses a bit more battery.
 - headphone battery: Phone mic (A2DP) is gentlest on the headphones. Headphone mic
   inherently uses Bluetooth call-link power (like a phone call); minimized
   with Battery Saver buffers, no polling/keepalives, disconnect auto-stop,

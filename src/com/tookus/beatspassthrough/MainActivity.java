@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
         PassthroughService.enhanced = prefs.getBoolean("enhanced", true);
         PassthroughService.quietAutoStop = prefs.getBoolean("quiet_auto_stop", true);
         PassthroughService.lowLatency = prefs.getBoolean("low_latency", true);
+        PassthroughService.dualMic = prefs.getBoolean("dual_mic", true);
         buildUi();
         if (prefs.getBoolean("auto_update", true)) {
             handler.postDelayed(() -> checkForUpdates(false),
@@ -167,7 +168,7 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         root.addView(text("SurroundMe", 30, TEXT, true));
-        TextView sub = text("Hear the room through any Bluetooth headphones", 15, MUTED, false);
+        TextView sub = text("Hear the surroundings around you, in any situation and environment", 15, MUTED, false);
         sub.setPadding(0, dp(4), 0, dp(18));
         root.addView(sub);
 
@@ -258,6 +259,39 @@ public class MainActivity extends Activity {
         micHint = text("", 14, MUTED, false);
         micHint.setLineSpacing(0, 1.3f);
         micCard.addView(micHint);
+        LinearLayout dualRow = new LinearLayout(this);
+        dualRow.setOrientation(LinearLayout.HORIZONTAL);
+        dualRow.setGravity(Gravity.CENTER_VERTICAL);
+        dualRow.setPadding(0, dp(10), 0, 0);
+        TextView dualTitle = text("Dual mic (headphone + phone)", 15, TEXT, false);
+        dualTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        dualRow.addView(dualTitle);
+        Switch dualSwitch = new Switch(this);
+        dualSwitch.setChecked(PassthroughService.dualMic);
+        dualSwitch.setContentDescription("Dual mic headphone plus phone");
+        dualSwitch.setOnCheckedChangeListener((v, checked) -> {
+            PassthroughService.dualMic = checked;
+            prefs.edit().putBoolean("dual_mic", checked).apply();
+            Toast.makeText(this, checked
+                    ? "Dual mic on — phone mic blended in for clearer sound (a bit more battery)"
+                    : "Dual mic off — headphone mic only, gentler battery",
+                    Toast.LENGTH_LONG).show();
+            if (PassthroughService.running) startService(new Intent(this, PassthroughService.class)
+                    .setAction(PassthroughService.ACTION_RESTART));
+        });
+        dualRow.addView(dualSwitch);
+        micCard.addView(dualRow);
+        TextView dualHint = text("With Headphone mic, also listens through the "
+                + "phone mic and blends the two together, lined up in time, "
+                + "for clearer voices. Your headphones already combine their "
+                + "own mics into one signal before sending it — no app can "
+                + "get those separately, so this adds the phone as the second "
+                + "ear. Uses a bit more battery; keep the phone uncovered.",
+                14, MUTED, false);
+        dualHint.setPadding(0, dp(6), 0, 0);
+        dualHint.setLineSpacing(0, 1.3f);
+        micCard.addView(dualHint);
         root.addView(micCard);
 
         LinearLayout presetCard = card();
@@ -352,26 +386,28 @@ public class MainActivity extends Activity {
         LinearLayout lowRow = new LinearLayout(this);
         lowRow.setOrientation(LinearLayout.HORIZONTAL);
         lowRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView lowTitle = text("Low delay (Headphone mic)", 15, TEXT, false);
+        TextView lowTitle = text("Low delay (both mics)", 15, TEXT, false);
         lowTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         lowRow.addView(lowTitle);
         Switch lowSwitch = new Switch(this);
         lowSwitch.setChecked(PassthroughService.lowLatency);
-        lowSwitch.setContentDescription("Low delay headphone mic");
+        lowSwitch.setContentDescription("Low delay both mics");
         lowSwitch.setOnCheckedChangeListener((v, checked) -> {
             PassthroughService.lowLatency = checked;
             prefs.edit().putBoolean("low_latency", checked).apply();
             Toast.makeText(this, checked
-                    ? "Low delay on — fastest headphone mic, uses a bit more battery"
+                    ? "Low delay on — fastest both mics, uses a bit more battery"
                     : "Low delay off — gentler battery, more delay", Toast.LENGTH_SHORT).show();
             if (PassthroughService.running) startService(new Intent(this, PassthroughService.class)
                     .setAction(PassthroughService.ACTION_RESTART));
         });
         lowRow.addView(lowSwitch);
         enhancedCard.addView(lowRow);
-        TextView lowHint = text("On by default: smallest buffers so voices feel "
-                + "in sync. Uses a bit more phone + headphone battery.", 14, MUTED, false);
+        TextView lowHint = text("On by default for both mics: tiny chunks, "
+                + "smallest buffers, lighter cleanup so voices feel in sync. "
+                + "Uses a bit more phone + headphone battery — turn off for "
+                + "gentler battery with more delay.", 14, MUTED, false);
         enhancedCard.addView(lowHint);
         root.addView(enhancedCard);
 
@@ -407,9 +443,10 @@ public class MainActivity extends Activity {
         LinearLayout updatesCard = card();
         updatesCard.addView(text("Updates", 17, TEXT, true));
         updateText = text("Current version: " + currentVersionName()
-                + "\nWhat's new in 1.8:\n"
-                + "• Now works on Android 4.4 and up, older phones too.\n"
-                + "• Older Bluetooth headsets supported (call codec fallback).",
+                + "\nWhat's new in 1.9:\n"
+                + "• Much clearer, less cloudy voices on any headphone mic.\n"
+                + "• Dual mic: headphone + phone mics blended together.\n"
+                + "• Hear the surroundings around you, in any situation and environment.",
                 14, MUTED, false);
         updateText.setPadding(0, dp(8), 0, dp(10));
         updateText.setLineSpacing(0, 1.3f);
@@ -527,9 +564,10 @@ public class MainActivity extends Activity {
     private void updateEnhancedText() {
         if (enhancedText == null) return;
         enhancedText.setText(PassthroughService.enhanced
-                ? "On — cleans up the Headphone mic on the phone: cuts fan/room "
-                        + "noise and wind, lifts voices, evens out loud and "
-                        + "quiet. Flip it off and on to hear the difference."
+                ? "On — cleans up any headphone mic on the phone: cuts fan/room "
+                        + "noise and wind, lifts voices and consonants, adds back "
+                        + "brightness, evens out loud and quiet. Flip it off and "
+                        + "on to hear the difference."
                 : "Off — plain passthrough, no cleanup. Turn on for clearer "
                         + "voices and less background noise.");
     }
@@ -542,8 +580,8 @@ public class MainActivity extends Activity {
             batteryText.setText("On — ultra low power. Clear speech sound ("
                     + khz + " kHz), bigger buffers, screen-off friendly. "
                     + "Roughly 1–2% battery per hour. "
-                    + (PassthroughService.micMode == 1 && PassthroughService.lowLatency
-                            ? "Headphone mic still uses Low delay (a bit more battery) so voices stay in sync."
+                    + (PassthroughService.lowLatency
+                            ? "Low delay stays on (a bit more battery) so voices stay in sync."
                             : "Sound is a little more delayed than High quality."));
         } else {
             batteryText.setText(PassthroughService.micMode == 1
@@ -600,12 +638,14 @@ public class MainActivity extends Activity {
             status = "On — you're hearing the room";
             statusColor = ACCENT;
             String route = PassthroughService.routeText;
-            detail = route.startsWith("WARNING") || route.startsWith("Headphone mic")
+            String dual = PassthroughService.dualText;
+            detail = (route.startsWith("WARNING") || route.startsWith("Headphone mic")
                     || route.startsWith("Connecting")
                     ? route + " · " + PassthroughService.modeText + ". " + PassthroughService.latencyText + "."
                     : "Playing into " + (bt != null ? bt : "your headphones")
                             + " · " + PassthroughService.modeText
-                            + ". Delay is about a split second (Bluetooth).";
+                            + ". Delay is about a split second (Bluetooth).")
+                    + (dual == null || dual.isEmpty() ? "" : " " + dual + ".");
         } else if (bt != null) {
             status = "Ready — " + bt + " connected";
             statusColor = TEXT;
@@ -683,8 +723,8 @@ public class MainActivity extends Activity {
         try {
             String v = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
-            return v == null ? "1.8" : v;
-        } catch (Exception e) { return "1.8"; }
+            return v == null ? "1.9" : v;
+        } catch (Exception e) { return "1.9"; }
     }
 
     void checkForUpdates(final boolean manual) {

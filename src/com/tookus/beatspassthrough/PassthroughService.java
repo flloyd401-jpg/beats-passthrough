@@ -59,7 +59,9 @@ public class PassthroughService extends Service {
     public static volatile boolean headphoneMicAvailable = false;
     public static volatile boolean enhanced = true; // Enhanced sound DSP (A/B)
     public static volatile boolean quietAutoStop = true; // stop after long quiet
-    public static volatile boolean lowLatency = true; // Headphone mic: smallest buffers by default
+    public static volatile boolean lowLatency = true; // Both mics: smallest buffers by default
+    public static volatile boolean dualMic = true; // Headphone + phone mic blended, aligned
+    public static volatile String dualText = "";
     public static volatile String latencyText = "";
 
     private final Object lock = new Object();
@@ -132,7 +134,7 @@ public class PassthroughService extends Service {
             running = true;
             audioThread = new Thread(this::audioLoop, "passthrough-audio");
             // Saver: normal priority lets the CPU use efficient cores/clocks.
-            audioThread.setPriority((batterySaver && micMode != 1 && !lowLatency) ? Thread.NORM_PRIORITY : Thread.MAX_PRIORITY);
+            audioThread.setPriority((batterySaver && !lowLatency) ? Thread.NORM_PRIORITY : Thread.MAX_PRIORITY);
             audioThread.start();
         }
     }
@@ -157,7 +159,7 @@ public class PassthroughService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             nm.notify(NOTIF_ID, buildNotification(notificationText()));
             audioThread = new Thread(this::audioLoop, "passthrough-audio");
-            audioThread.setPriority((batterySaver && micMode != 1 && !lowLatency) ? Thread.NORM_PRIORITY : Thread.MAX_PRIORITY);
+            audioThread.setPriority((batterySaver && !lowLatency) ? Thread.NORM_PRIORITY : Thread.MAX_PRIORITY);
             audioThread.start();
         }
     }
@@ -182,8 +184,8 @@ public class PassthroughService extends Service {
     }
 
     private String notificationText() {
-        String mic = micMode == 1 ? "your headphone mic" : "your phone mic";
-        return (micMode == 1 && lowLatency)
+        String mic = micMode == 1 ? (dualMic ? "headphone + phone mics" : "your headphone mic") : "your phone mic";
+        return lowLatency
                 ? "Listening through " + mic + " · Low delay"
                 : batterySaver
                 ? "Listening through " + mic + " · Battery Saver on"
@@ -399,8 +401,8 @@ public class PassthroughService extends Service {
         int presetSnapshot = preset;
         int micSnapshot = micMode;
         boolean beatsMic = micSnapshot == 1;
-        boolean beatsLow = beatsMic && lowLatency;
-        Process.setThreadPriority(saver && !beatsLow
+        boolean lowMode = lowLatency;
+        Process.setThreadPriority(saver && !lowMode
                 ? Process.THREAD_PRIORITY_AUDIO
                 : Process.THREAD_PRIORITY_URGENT_AUDIO);
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -418,7 +420,7 @@ public class PassthroughService extends Service {
         }
         if (stopFlag) { if (scoUp) stopSco(am); return; }
 
-        beatsLow = beatsMic && lowLatency;
+        lowMode = lowLatency;
         // Older Bluetooth codecs: headphone mic tries 16 kHz mSBC first,
         // then 8 kHz CVSD (the original HFP codec) if the link/device
         // will not open at 16 kHz. Phone mic falls back through common
@@ -442,7 +444,7 @@ public class PassthroughService extends Service {
             for (int source : sources) {
                 if (stopFlag) break;
                 int result = runPipeline(am, rate, source, presetSnapshot,
-                        saver, beatsMic, beatsLow);
+                        saver, beatsMic, lowMode);
                 if (result == PIPELINE_DONE) {
                     if (scoUp) stopSco(am);
                     return;
@@ -467,13 +469,19 @@ public class PassthroughService extends Service {
 
     private int runPipeline(AudioManager am, int sampleRate, int source,
             int presetSnapshot, boolean saver, boolean beatsMic,
-            boolean beatsLow) {
-        int frames = beatsMic
-                ? Math.max(128, sampleRate * (beatsLow ? 16 : saver ? 64 : 32) / 1000)
+            boolean lowMode) {
+        // Low delay (default, both mics): 128-256 frame chunks (~5-8 ms),
+        // minimum buffers, low-latency output, urgent thread, 128-point
+        // cleanup FFT. Battery tradeoff: more wakeups, a bit more drain.
+        int frames = lowMode
+                ? Math.max(128, Math.min(256, sampleRate * 8 / 1000))
+                : beatsMic
+                ? Math.max(128, sampleRate * (saver ? 64 : 32) / 1000)
                 : framesFor(sampleRate, saver);
-        modeText = (beatsMic ? "Headphone mic · " : "Phone mic · ")
+        boolean dual = beatsMic && dualMic;
+        modeText = (dual ? "Dual mic · " : beatsMic ? "Headphone mic · " : "Phone mic · ")
                 + (enhanced ? "Enhanced · " : "")
-                + (beatsLow ? "Low delay · " : saver ? "Battery Saver · " : "High quality · ")
+                + (lowMode ? "Low delay · " : saver ? "Battery Saver · " : "High quality · ")
                 + (sampleRate == 8000 ? "8 kHz (older Bluetooth call codec)"
                         : (sampleRate / 1000) + " kHz");
 
@@ -483,9 +491,9 @@ public class PassthroughService extends Service {
                 AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (minIn <= 0 || minOut <= 0) return PIPELINE_RETRY_RATE;
         int inBufBytes = Math.max(minIn,
-                frames * 2 * (beatsLow ? 1 : saver && !beatsMic ? 4 : 2));
+                frames * 2 * (lowMode ? 1 : saver ? 4 : 2));
         int outBufBytes = Math.max(minOut,
-                frames * 2 * (beatsLow ? 1 : saver && !beatsMic ? 4 : 2));
+                frames * 2 * (lowMode ? 1 : saver ? 4 : 2));
 
         AudioRecord record;
         try {
@@ -508,7 +516,7 @@ public class PassthroughService extends Service {
         AudioTrack track;
         try {
             track = Build.VERSION.SDK_INT >= 23
-                    ? Api23.createTrack(beatsMic, saver, beatsLow,
+                    ? Api23.createTrack(beatsMic, saver, lowMode,
                             sampleRate, outBufBytes)
                     : new AudioTrack(beatsMic
                                     ? AudioManager.STREAM_VOICE_CALL
@@ -534,7 +542,7 @@ public class PassthroughService extends Service {
             if (fellBack) routeText =
                     "Headphone mic didn't connect \u2014 using your phone mic instead";
         }
-        if (beatsLow && Build.VERSION.SDK_INT >= 24) {
+        if (lowMode && Build.VERSION.SDK_INT >= 24) {
             try { track.setBufferSizeInFrames(frames); } catch (Exception ignored) {}
         }
         int inBufFrames = inBufBytes / 2, outBufFrames = outBufBytes / 2;
@@ -554,7 +562,7 @@ public class PassthroughService extends Service {
         short[] out = new short[frames + 2048];
         float[] floatIn = new float[frames];
         float[] floatOut = new float[frames + 2048];
-        EnhancedDsp dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver, beatsLow);
+        EnhancedDsp dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver, lowMode);
         boolean dspOn = enhanced;
         float hpPrevIn = 0f, hpPrevOut = 0f;
         float lpState = 0f;
@@ -569,6 +577,53 @@ public class PassthroughService extends Service {
         float pendingPeak = 0f;
         boolean pendingLimited = false;
         long lastSoundMs = System.currentTimeMillis();
+
+        // Dual mic: second capture from the phone's own microphone,
+        // blended into the headphone-mic audio after time alignment.
+        // The headset's own mics arrive as one mono mix over Bluetooth
+        // (combined inside the headphones); the phone mic is the second
+        // source an app can actually add. Any failure = single mic.
+        final DualMicMixer mixer = dual ? new DualMicMixer(sampleRate, saver) : null;
+        AudioRecord phoneRecord = null;
+        Thread phoneThread = null;
+        final boolean[] phoneStop = {false};
+        if (dual) {
+            dualText = "Dual mic: starting phone mic\u2026";
+            phoneRecord = openPhoneMic(am, sampleRate, saver, lowMode);
+            if (phoneRecord == null) {
+                dualText = "Dual mic unavailable on this phone \u2014 headphone mic only";
+            } else {
+                final AudioRecord pr = phoneRecord;
+                final int pFrames = frames;
+                phoneThread = new Thread(() -> {
+                    Process.setThreadPriority(lowMode
+                            ? Process.THREAD_PRIORITY_URGENT_AUDIO
+                            : Process.THREAD_PRIORITY_AUDIO);
+                    short[] buf = new short[pFrames];
+                    float[] fbuf = new float[pFrames];
+                    try {
+                        pr.startRecording();
+                        while (!phoneStop[0] && !stopFlag) {
+                            int r = pr.read(buf, 0, pFrames);
+                            if (r <= 0) {
+                                if (r == AudioRecord.ERROR_INVALID_OPERATION) break;
+                                continue;
+                            }
+                            for (int i = 0; i < r; i++)
+                                fbuf[i] = buf[i] * 0.000030517578125f;
+                            mixer.offerSecondary(fbuf, r);
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        try { pr.stop(); } catch (Exception ignored) {}
+                        pr.release();
+                    }
+                }, "surroundme-phone-mic");
+                phoneThread.start();
+            }
+        } else {
+            dualText = "";
+        }
 
         try {
             record.startRecording();
@@ -597,19 +652,33 @@ public class PassthroughService extends Service {
                 }
                 if (enhanced != dspOn) {
                     dspOn = enhanced;
-                    dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver, beatsLow);
-                    modeText = (beatsMic ? "Headphone mic · " : "Phone mic · ")
+                    dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver, lowMode);
+                    modeText = (dual ? "Dual mic · " : beatsMic ? "Headphone mic · " : "Phone mic · ")
                             + (dspOn ? "Enhanced · " : "")
-                            + (beatsLow ? "Low delay · " : saver ? "Battery Saver · " : "High quality · ")
+                            + (lowMode ? "Low delay · " : saver ? "Battery Saver · " : "High quality · ")
                             + (sampleRate / 1000) + " kHz";
                 }
                 float g = gain;
                 float peak = 0f;
                 boolean limited = false;
                 int outCount;
+                for (int i = 0; i < read; i++)
+                    floatIn[i] = in[i] * 0.000030517578125f;
+                if (mixer != null && phoneRecord != null) {
+                    mixer.mix(floatIn, read);
+                    if (chunkCount == 0) {
+                        int dMs = mixer.delayMs();
+                        dualText = !mixer.secondaryFlowing()
+                                ? "Dual mic: waiting for phone mic\u2026"
+                                : dMs < 0 ? "Dual mic: lining up the two mics\u2026"
+                                : mixer.blendWeight() >= 0.02f
+                                ? "Dual mic on \u00b7 phone mic blended "
+                                        + Math.round(mixer.blendWeight() * 100)
+                                        + "% \u00b7 aligned ~" + dMs + " ms"
+                                : "Dual mic: phone mic held back (no clear match yet)";
+                    }
+                }
                 if (dspOn) {
-                    for (int i = 0; i < read; i++)
-                        floatIn[i] = in[i] * 0.000030517578125f;
                     outCount = dsp.process(floatIn, read, floatOut, g);
                     for (int i = 0; i < outCount; i++) {
                         float y = floatOut[i];
@@ -621,7 +690,7 @@ public class PassthroughService extends Service {
                 } else {
                     outCount = read;
                     for (int i = 0; i < read; i++) {
-                        float x = in[i] * 0.000030517578125f;
+                        float x = floatIn[i];
                         float hp = hpAlpha * (hpPrevOut + x - hpPrevIn);
                         hpPrevIn = x; hpPrevOut = hp;
                         lpState += lpCoeff * (hp - lpState);
@@ -674,6 +743,10 @@ public class PassthroughService extends Service {
         } catch (Exception e) {
             if (!stopFlag) routeText = "Audio error: " + e.getMessage();
         } finally {
+            phoneStop[0] = true;
+            if (phoneThread != null) {
+                try { phoneThread.join(400); } catch (InterruptedException ignored) {}
+            }
             try { record.stop(); } catch (Exception ignored) {}
             try { track.stop(); } catch (Exception ignored) {}
             record.release();
@@ -686,6 +759,40 @@ public class PassthroughService extends Service {
             }
         }
         return PIPELINE_DONE;
+    }
+
+    /** Open the phone's built-in mic for Dual mic. Prefers a plain MIC
+     *  source pinned to the built-in mic (API 23+) so the Bluetooth call
+     *  link does not steal it; older Android tries MIC and accepts that
+     *  some phones may route it to the headset (blend then just matches
+     *  itself and confidence weighting keeps it harmless). */
+    private AudioRecord openPhoneMic(AudioManager am, int sampleRate,
+            boolean saver, boolean lowMode) {
+        int frames = lowMode ? Math.max(128, Math.min(256, sampleRate * 8 / 1000))
+                : Math.max(128, sampleRate * (saver ? 64 : 32) / 1000);
+        int minIn = AudioRecord.getMinBufferSize(sampleRate,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        if (minIn <= 0) return null;
+        int bufBytes = Math.max(minIn, frames * 2 * (lowMode ? 2 : 4));
+        int[] sources = {MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.CAMCORDER};
+        for (int source : sources) {
+            try {
+                AudioRecord r = Build.VERSION.SDK_INT >= 23
+                        ? Api23.createRecord(source, sampleRate, bufBytes)
+                        : new AudioRecord(source, sampleRate,
+                                AudioFormat.CHANNEL_IN_MONO,
+                                AudioFormat.ENCODING_PCM_16BIT, bufBytes);
+                if (r.getState() != AudioRecord.STATE_INITIALIZED) {
+                    r.release();
+                    continue;
+                }
+                if (Build.VERSION.SDK_INT >= 23) Api23.pinBuiltinMicInput(am, r);
+                return r;
+            } catch (Exception ignored) {}
+        }
+        return null;
     }
 
     private float presenceFor(int preset, boolean beatsMic) {
@@ -853,6 +960,14 @@ public class PassthroughService extends Service {
             if (d != null) record.setPreferredDevice(d);
         }
 
+        static boolean pinBuiltinMicInput(AudioManager am, AudioRecord record) {
+            // Dual mic: force the phone's own mic even while the Bluetooth
+            // call link is up. TYPE_BUILTIN_MIC = 15.
+            android.media.AudioDeviceInfo d = find(am, 15, false);
+            if (d != null) { record.setPreferredDevice(d); return true; }
+            return false;
+        }
+
         static void pinScoOutput(AudioManager am, AudioTrack track) {
             android.media.AudioDeviceInfo d = find(am,
                     android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, true);
@@ -873,7 +988,7 @@ public class PassthroughService extends Service {
         }
 
         static AudioTrack createTrack(boolean beatsMic, boolean saver,
-                boolean beatsLow, int sampleRate, int bufBytes) {
+                boolean lowMode, int sampleRate, int bufBytes) {
             AudioTrack.Builder b = new AudioTrack.Builder()
                     .setAudioAttributes(new android.media.AudioAttributes.Builder()
                             .setUsage(beatsMic
@@ -890,7 +1005,7 @@ public class PassthroughService extends Service {
                     .setBufferSizeInBytes(bufBytes)
                     .setTransferMode(AudioTrack.MODE_STREAM);
             if (Build.VERSION.SDK_INT >= 26) {
-                b.setPerformanceMode(saver && !beatsLow
+                b.setPerformanceMode(saver && !lowMode
                         ? AudioTrack.PERFORMANCE_MODE_NONE
                         : AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
             }

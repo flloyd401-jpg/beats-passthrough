@@ -4,10 +4,14 @@ package com.tookus.beatspassthrough;
  * Enhanced passthrough DSP (Beats mic first, phone mic too).
  *
  * Chain: adaptive high-pass / wind cut -> spectral noise suppression
- * (512/1024-point FFT, 50% overlap-add, minima-tracked noise PSD,
- * Wiener-style gain with temporal + frequency smoothing) -> de-mud dip
- * (200-400 Hz) + presence lift (2-5 kHz) baked into per-bin gains ->
- * slow AGC -> adaptive noise gate/expander -> peak limiter.
+ * (FFT, 50% overlap-add, minima-tracked noise PSD gated by speech
+ * presence, decision-directed a-priori-SNR gain in the Ephraim-Malah
+ * family with temporal + frequency smoothing) -> stronger de-mud dip
+ * (200-400 Hz) + presence/consonant lift (2-7 kHz) baked into per-bin
+ * gains -> careful harmonic exciter (adds back brightness the dull
+ * Bluetooth call link strips) -> AGC -> adaptive noise gate -> limiter.
+ * Tuned for speech clarity on Beats and every other headphone mic;
+ * the same chain cleans the phone mic.
  *
  * No Android dependencies so it can be unit-tested on a desktop JVM.
  * Streaming: feed input frames, get back however many output frames are
@@ -29,6 +33,7 @@ final class EnhancedDsp {
     private final float[] re, im;
     private final float[] noisePsd;    // per-bin noise estimate
     private final float[] gainSmooth;  // per-bin smoothed suppression gain
+    private final float[] prevXi;      // decision-directed a-priori SNR
     private final float[] shapeGain;   // per-bin EQ shape (de-mud/presence/HP)
     private boolean noiseInit = false;
     private long framesSeen = 0;
@@ -46,15 +51,20 @@ final class EnhancedDsp {
     private float noiseRms = 0.004f;
     private float limitEnv = 0f;
     private float windSmooth = 0f;
+    private float speechSnr = 0f; // voice-band signal/noise, for AGC gating
+    private float excPrevIn = 0f, excPrevOut = 0f; // harmonic exciter HP state
+    private final float excAlpha;
 
     EnhancedDsp(int sampleRate, int preset, boolean beatsMic, boolean saver) { this(sampleRate, preset, beatsMic, saver, false); }
     EnhancedDsp(int sampleRate, int preset, boolean beatsMic, boolean saver, boolean lowLatency) {
         this.sampleRate = sampleRate;
         this.preset = preset;
         this.beatsMic = beatsMic;
-        // 512 @16k = 32 ms window (16 ms hop); 512 @24k = 21 ms;
-        // 1024 @48k = 21 ms. Saver keeps 512 even at 48k-equivalent rates.
-        this.fftSize = sampleRate <= 8000 ? 256 : (beatsMic && lowLatency) ? 256 : (sampleRate >= 44100 && !saver) ? 1024 : 512; // 256 @16k = 16 ms window
+        // Low delay: 128-point FFT (8 ms @16k, ~5 ms @24k; 256 @48k)
+        // so cleanup adds almost no delay. Otherwise 512/1024.
+        this.fftSize = lowLatency ? (sampleRate >= 44100 ? 256 : 128)
+                : sampleRate <= 8000 ? 256
+                : (sampleRate >= 44100 && !saver) ? 1024 : 512;
         this.hop = fftSize / 2;
         window = new float[fftSize];
         for (int i = 0; i < fftSize; i++) {
@@ -67,9 +77,11 @@ final class EnhancedDsp {
         im = new float[fftSize];
         noisePsd = new float[fftSize / 2 + 1];
         gainSmooth = new float[fftSize / 2 + 1];
+        prevXi = new float[fftSize / 2 + 1];
         shapeGain = new float[fftSize / 2 + 1];
         for (int i = 0; i < gainSmooth.length; i++) gainSmooth[i] = 1f;
         outQueue = new float[fftSize * 4];
+        excAlpha = (float) Math.exp(-2.0 * Math.PI * 2800.0 / sampleRate);
         computeShape();
     }
 
@@ -85,9 +97,9 @@ final class EnhancedDsp {
     /** Per-bin EQ: wind/HP rolloff, de-mud dip, presence lift, hiss tame. */
     private void computeShape() {
         double hpFc = preset == 2 ? 220.0 : preset == 1 ? 70.0 : 90.0;
-        double demud = preset == 1 ? 0.78 : 0.62;          // 200-400 Hz dip depth
-        double presence = preset == 0 ? 1.45 : preset == 1 ? 1.28 : 1.35;
-        if (beatsMic) presence *= 1.08; // call link is dull; lift a bit more
+        double demud = preset == 1 ? 0.72 : 0.52;          // 200-400 Hz dip depth
+        double presence = preset == 0 ? 1.68 : preset == 1 ? 1.38 : 1.50;
+        if (beatsMic) presence *= 1.10; // call link is dull; lift a bit more
         for (int k = 0; k < shapeGain.length; k++) {
             double f = (double) k * sampleRate / fftSize;
             double g = 1.0;
@@ -97,21 +109,33 @@ final class EnhancedDsp {
             // De-mud: gaussian dip centered 300 Hz
             double d = (f - 300.0) / 150.0;
             g *= 1.0 - (1.0 - demud) * Math.exp(-d * d);
-            // Presence: broad lift centered 3.2 kHz
-            double p = (f - 3200.0) / 1600.0;
+            // Presence: broad lift centered 3.2 kHz (vowel clarity)
+            double p = (f - 3200.0) / 1500.0;
             g *= 1.0 + (presence - 1.0) * Math.exp(-p * p);
-            // Tame top: mSBC hiss above ~6.5 kHz on Beats mic; gentle on phone
-            if (f > 6500) g *= beatsMic ? 0.82 : 0.95;
+            // Consonant lift centered 5.5 kHz (s/f/t intelligibility),
+            // gentler so mSBC hiss does not take over.
+            double c = (f - 5500.0) / 1200.0;
+            double consonant = preset == 0 ? 1.30 : preset == 1 ? 1.15 : 1.22;
+            if (beatsMic) consonant *= 1.06;
+            g *= 1.0 + (consonant - 1.0) * Math.exp(-c * c);
+            // Tame top: mSBC hiss above ~7 kHz on headphone mic; gentle on phone
+            if (f > 7000) g *= beatsMic ? 0.80 : 0.95;
             shapeGain[k] = (float) g;
         }
     }
 
     private float suppressionAlpha() {
-        // Over-subtraction factor: stronger for Conversation/Outdoors.
-        return preset == 0 ? 2.8f : preset == 1 ? 1.6f : 3.2f;
+        // Noise over-estimate factor feeding the a-priori SNR estimate.
+        return preset == 0 ? 2.6f : preset == 1 ? 1.7f : 3.4f;
     }
     private float gainFloor() {
-        return preset == 1 ? 0.14f : 0.05f;
+        return preset == 1 ? 0.12f : 0.035f;
+    }
+    private float exciterAmount() {
+        // Harmonic exciter mix: most on Conversation/headphone mic,
+        // least in Room so it stays natural. Kept small vs feedback.
+        float base = preset == 0 ? 0.06f : preset == 1 ? 0.025f : 0.04f;
+        return beatsMic ? base : base * 0.55f;
     }
 
     /**
@@ -120,11 +144,11 @@ final class EnhancedDsp {
      * {@code userGain} is the UI volume; AGC works underneath it.
      */
     int process(float[] input, int n, float[] output, float userGain) {
+        float alpha = (float) Math.exp(-2.0 * Math.PI
+                * (preset == 2 ? 160.0 : 60.0) / sampleRate);
         for (int i = 0; i < n; i++) {
             // Gentle time-domain HP first (keeps wind thumps out of FFT)
             float x = input[i];
-            float alpha = (float) Math.exp(-2.0 * Math.PI
-                    * (preset == 2 ? 160.0 : 60.0) / sampleRate);
             float hp = alpha * (hpPrevOut + x - hpPrevIn);
             hpPrevIn = x; hpPrevOut = hp;
             // Shift ring by appending; simple memmove per hop below instead:
@@ -167,6 +191,20 @@ final class EnhancedDsp {
             if (f < 200) low += p;
         }
         float windRatio = total > 1e-12 ? (float) (low / total) : 0f;
+        // Voice-band SNR vs the noise estimate: distinguishes speech
+        // from leftover room noise so AGC/gate do not boost the room.
+        if (noiseInit) {
+            double voiceP = 0, voiceN = 0;
+            for (int k = 0; k < bins; k++) {
+                double f = (double) k * sampleRate / fftSize;
+                if (f >= 300 && f <= 3400) {
+                    voiceP += (double) re[k] * re[k] + (double) im[k] * im[k];
+                    voiceN += noisePsd[k];
+                }
+            }
+            float snr = voiceN > 1e-12 ? (float) (voiceP / (suppressionAlpha() * voiceN)) : 0f;
+            speechSnr += 0.25f * (snr - speechSnr);
+        }
         windSmooth += 0.08f * (windRatio - windSmooth);
         boolean windy = windSmooth > 0.55f;
 
@@ -176,20 +214,36 @@ final class EnhancedDsp {
             float p = re[k] * re[k] + im[k] * im[k];
             if (!noiseInit) {
                 noisePsd[k] = p;
-            } else if (p < noisePsd[k]) {
-                noisePsd[k] += 0.35f * (p - noisePsd[k]);   // fast down
-            } else if (p < noisePsd[k] * 4f) {
-                noisePsd[k] += 0.012f * (p - noisePsd[k]);  // slow up
+            } else if (p < noisePsd[k] * 2.5f) {
+                // Noise-like bin: track both ways at the same rate.
+                // (Fast-down minima tracking collapses far below the
+                // mean and then everything looks like speech; tracking
+                // speech bins up would erase the voice.)
+                noisePsd[k] += 0.03f * (p - noisePsd[k]);
             }
             // else: speech-dominated bin, hold estimate
         }
         noiseInit = true;
 
-        // Wiener-style gain with floor, smoothed across time and frequency
+        // Decision-directed gain: a-priori SNR xi is smoothed across
+        // frames (Ephraim-Malah family), which suppresses steady noise
+        // hard while leaving speech harmonics and onsets intact — much
+        // less cloudy/musical than plain spectral subtraction.
         float prevGain = gainSmooth[0];
         for (int k = 0; k < bins; k++) {
             float p = re[k] * re[k] + im[k] * im[k];
-            float g = 1f - alpha * noisePsd[k] / (p + 1e-12f);
+            float xiInst = p / (alpha * noisePsd[k] + 1e-12f) - 1f;
+            if (xiInst < 0f) xiInst = 0f;
+            if (xiInst > 100f) xiInst = 100f;
+            float xi = 0.72f * prevXi[k] + 0.28f * xiInst;
+            prevXi[k] = xi;
+            float g = xi / (1f + xi);
+            // Outdoors: blend in extra over-subtraction for wind gusts.
+            if (preset == 2) {
+                float sub = 1f - alpha * noisePsd[k] / (p + 1e-12f);
+                if (sub < floor) sub = floor;
+                g = 0.6f * g + 0.4f * Math.min(1f, sub);
+            }
             if (g < floor) g = floor;
             if (g > 1f) g = 1f;
             // Extra wind cut below 250 Hz when wind dominates
@@ -199,7 +253,7 @@ final class EnhancedDsp {
             float coeff = g < gainSmooth[k] ? 0.45f : 0.18f;
             float gs = gainSmooth[k] + coeff * (g - gainSmooth[k]);
             // Frequency smoothing against musical noise
-            gs = 0.25f * prevGain + 0.75f * gs;
+            gs = 0.30f * prevGain + 0.70f * gs;
             prevGain = gainSmooth[k];
             gainSmooth[k] = gs;
             float totalGain = gs * shapeGain[k];
@@ -225,23 +279,37 @@ final class EnhancedDsp {
             sumSq += (double) s * s;
         }
         float hopRms = (float) Math.sqrt(sumSq / hop);
-        // Adaptive noise floor for gate (falls fast, rises slow)
-        if (hopRms < noiseRms) noiseRms += 0.25f * (hopRms - noiseRms);
-        else if (hopRms < noiseRms * 2.5f) noiseRms += 0.01f * (hopRms - noiseRms);
+        // Adaptive noise floor for gate. When the frame is not speech,
+        // track the actual residual level (otherwise the floor sticks
+        // near zero, the gate never closes, and AGC boosts the room).
+        if (speechSnr < 1.2f) {
+            noiseRms += 0.05f * (hopRms - noiseRms);
+        } else if (hopRms < noiseRms) {
+            noiseRms += 0.06f * (hopRms - noiseRms);
+        } else if (hopRms < noiseRms * 2.5f) {
+            noiseRms += 0.02f * (hopRms - noiseRms);
+        }
         if (noiseRms < 0.0008f) noiseRms = 0.0008f;
 
         // Slow AGC toward target RMS, only while speech is present
         rmsSmooth += 0.06f * (hopRms - rmsSmooth);
-        float target = preset == 1 ? 0.16f : 0.20f;
-        if (rmsSmooth > noiseRms * 3.0f && rmsSmooth > 0.035f) {
+        float target = preset == 1 ? 0.17f : 0.22f;
+        if (speechSnr > 1.3f && rmsSmooth > noiseRms * 2.2f && rmsSmooth > 0.030f) {
             float desired = target / rmsSmooth;
-            if (desired > 2.6f) desired = 2.6f;
-            if (desired < 0.45f) desired = 0.45f;
-            agcGain += 0.03f * (desired - agcGain); // slow, no pumping
+            if (desired > 3.2f) desired = 3.2f;
+            if (desired < 0.40f) desired = 0.40f;
+            // Faster up than down: quiet talkers come up promptly,
+            // loud peaks do not make the level pump.
+            float coeff = desired > agcGain ? 0.05f : 0.025f;
+            agcGain += coeff * (desired - agcGain);
+        } else {
+            // No speech: relax AGC toward unity so leftover room noise
+            // is not boosted in the quiet after talking.
+            agcGain += 0.02f * (1f - agcGain);
         }
 
-        float gateThresh = Math.max(noiseRms * 2.4f, 0.008f);
-        float gateFloor = preset == 1 ? 0.22f : 0.08f;
+        float gateThresh = Math.max(noiseRms * 1.9f, 0.010f);
+        float gateFloor = preset == 1 ? 0.18f : 0.05f;
         float envAttack = (float) Math.exp(-1.0 / (sampleRate * 0.004));
         float envRelease = (float) Math.exp(-1.0 / (sampleRate * 0.12));
         float limDecay = (float) Math.exp(-1.0 / (sampleRate * 0.08));
@@ -256,9 +324,19 @@ final class EnhancedDsp {
             float want = gateEnv > gateThresh ? 1f
                     : gateFloor + (1f - gateFloor)
                             * Math.min(1f, gateEnv / gateThresh);
-            float gCoeff = want > gateGain ? 0.02f : 0.002f; // fast open, slow close
+            float gCoeff = want > gateGain ? 0.02f : 0.006f; // fast open, steady close
             gateGain += gCoeff * (want - gateGain);
             float y = s * agcGain * gateGain * userGain;
+            // Harmonic exciter: soft-saturate a high-passed copy and mix
+            // a little back. Generates upper harmonics the dull call
+            // link stripped, so voices sound clearer, not just louder.
+            // Gated with the voice so it never excites room noise, and
+            // kept small to stay clear of feedback squeal.
+            float excHp = excAlpha * (excPrevOut + s - excPrevIn);
+            excPrevIn = s; excPrevOut = excHp;
+            float exc = (float) Math.tanh(1.6 * excHp * agcGain);
+            float speechFactor = Math.min(1f, gateEnv / (gateThresh * 1.5f));
+            y += exciterAmount() * exc * gateGain * speechFactor * userGain;
             // Peak limiter
             float ay = Math.abs(y);
             limitEnv = Math.max(ay, limitEnv * limDecay);

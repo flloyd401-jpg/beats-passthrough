@@ -1,5 +1,11 @@
 # SurroundMe releases
 
+## v1.9
+- Hear the surroundings around you, in any situation and environment.
+- Much clearer, less cloudy voices on Beats and every other headphone mic (and the phone mic): decision-directed spectral cleanup tuned for speech, stronger de-mud + presence/consonant lift, careful harmonic exciter that adds back brightness the Bluetooth call link strips, smarter auto-level and gate.
+- Low delay now aggressive for both mics by default: 128-256 frame chunks, smallest buffers, low-latency output, urgent thread, 128-point cleanup. Uses a bit more battery; toggle off for gentler battery with more delay. Bluetooth link delay itself remains.
+- Dual mic (new toggle, on by default with Headphone mic): also listens through the phone mic and blends the two, time-aligned by cross-correlation and weighted by match confidence, for clearer voices. Honest note: headphones already combine their own mics into one mono signal before sending it over Bluetooth — no app can get those separately — so Dual mic adds the phone as the second ear. Falls back to headphone mic only if the phone mic cannot open or does not match. Uses a bit more battery; keep the phone uncovered.
+
 ## v1.8
 - Now runs on Android 4.4 (API 19) and up, down from Android 8.0 — older phones and tablets included, same features.
 - Older Bluetooth headsets: headphone mic tries 16 kHz (mSBC) first, then falls back to 8 kHz (CVSD, the original call codec); phone mic falls back through 44.1/16/8 kHz. A2DP music link negotiates SBC or better in the Bluetooth stack as before.
