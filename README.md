@@ -10,6 +10,7 @@ Android allows.
 - Package: `com.tookus.beatspassthrough`, minSdk 26, targetSdk 34
 - In-app updates from GitHub releases (flloyd401-jpg/beats-passthrough): auto-check ~40s after opening (default on), manual check, what's-new latest only, PackageInstaller install with signature verification.
 - Latest release: https://github.com/flloyd401-jpg/beats-passthrough/releases/latest
+- Low delay Beats mic ON by default (v1.5): 256-frame chunks, smallest buffers, low-latency output, lighter 256-point cleanup. Uses a bit more battery; toggle off for gentler battery/more delay.
 - Enhanced sound ON by default (A/B toggle): FFT spectral noise
   suppression (minima-tracked noise estimate, Wiener gain, smoothing),
   wind/rumble cut, de-mud dip 200-400 Hz, presence lift 2-5 kHz, slow

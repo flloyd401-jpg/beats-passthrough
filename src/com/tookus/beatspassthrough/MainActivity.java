@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
         PassthroughService.micMode = prefs.getInt("mic_mode", 0); // Phone mic default
         PassthroughService.enhanced = prefs.getBoolean("enhanced", true);
         PassthroughService.quietAutoStop = prefs.getBoolean("quiet_auto_stop", true);
+        PassthroughService.lowLatency = prefs.getBoolean("low_latency", true);
         buildUi();
         if (prefs.getBoolean("auto_update", true)) {
             handler.postDelayed(() -> checkForUpdates(false),
@@ -349,6 +350,30 @@ public class MainActivity extends Activity {
         });
         quietRow.addView(quietSwitch);
         enhancedCard.addView(quietRow);
+        LinearLayout lowRow = new LinearLayout(this);
+        lowRow.setOrientation(LinearLayout.HORIZONTAL);
+        lowRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lowTitle = text("Low delay (Beats mic)", 15, TEXT, false);
+        lowTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        lowRow.addView(lowTitle);
+        Switch lowSwitch = new Switch(this);
+        lowSwitch.setChecked(PassthroughService.lowLatency);
+        lowSwitch.setContentDescription("Low delay Beats mic");
+        lowSwitch.setOnCheckedChangeListener((v, checked) -> {
+            PassthroughService.lowLatency = checked;
+            prefs.edit().putBoolean("low_latency", checked).apply();
+            Toast.makeText(this, checked
+                    ? "Low delay on — fastest Beats mic, uses a bit more battery"
+                    : "Low delay off — gentler battery, more delay", Toast.LENGTH_SHORT).show();
+            if (PassthroughService.running) startService(new Intent(this, PassthroughService.class)
+                    .setAction(PassthroughService.ACTION_RESTART));
+        });
+        lowRow.addView(lowSwitch);
+        enhancedCard.addView(lowRow);
+        TextView lowHint = text("On by default: smallest buffers so voices feel "
+                + "in sync. Uses a bit more phone + Beats battery.", 14, MUTED, false);
+        enhancedCard.addView(lowHint);
         root.addView(enhancedCard);
 
         LinearLayout batteryCard = card();
@@ -383,9 +408,9 @@ public class MainActivity extends Activity {
         LinearLayout updatesCard = card();
         updatesCard.addView(text("Updates", 17, TEXT, true));
         updateText = text("Current version: " + currentVersionName()
-                + "\nWhat's new in 1.4:\n"
-                + "• Enhanced sound: much clearer Beats mic, less noise.\n"
-                + "• Gentler on Beats + phone battery.",
+                + "\nWhat's new in 1.5:\n"
+                + "• Low delay Beats mic: voices feel in sync.\n"
+                + "• Smallest buffers, lighter cleanup.",
                 14, MUTED, false);
         updateText.setPadding(0, dp(8), 0, dp(10));
         updateText.setLineSpacing(0, 1.3f);
@@ -518,7 +543,9 @@ public class MainActivity extends Activity {
             batteryText.setText("On — ultra low power. Clear speech sound ("
                     + khz + " kHz), bigger buffers, screen-off friendly. "
                     + "Roughly 1–2% battery per hour. "
-                    + "Sound is a little more delayed than High quality.");
+                    + (PassthroughService.micMode == 1 && PassthroughService.lowLatency
+                            ? "Beats mic still uses Low delay (a bit more battery) so voices stay in sync."
+                            : "Sound is a little more delayed than High quality."));
         } else {
             batteryText.setText(PassthroughService.micMode == 1
                     ? "Off — High quality. Beats mic stays call-quality "
@@ -584,7 +611,7 @@ public class MainActivity extends Activity {
             String route = PassthroughService.routeText;
             detail = route.startsWith("WARNING") || route.startsWith("Beats mic")
                     || route.startsWith("Connecting")
-                    ? route + " · " + PassthroughService.modeText + "."
+                    ? route + " · " + PassthroughService.modeText + ". " + PassthroughService.latencyText + "."
                     : "Playing into " + (bt != null ? bt : "your headphones")
                             + " · " + PassthroughService.modeText
                             + ". Delay is about a split second (Bluetooth).";

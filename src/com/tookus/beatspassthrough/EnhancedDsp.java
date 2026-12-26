@@ -47,13 +47,14 @@ final class EnhancedDsp {
     private float limitEnv = 0f;
     private float windSmooth = 0f;
 
-    EnhancedDsp(int sampleRate, int preset, boolean beatsMic, boolean saver) {
+    EnhancedDsp(int sampleRate, int preset, boolean beatsMic, boolean saver) { this(sampleRate, preset, beatsMic, saver, false); }
+    EnhancedDsp(int sampleRate, int preset, boolean beatsMic, boolean saver, boolean lowLatency) {
         this.sampleRate = sampleRate;
         this.preset = preset;
         this.beatsMic = beatsMic;
         // 512 @16k = 32 ms window (16 ms hop); 512 @24k = 21 ms;
         // 1024 @48k = 21 ms. Saver keeps 512 even at 48k-equivalent rates.
-        this.fftSize = (sampleRate >= 44100 && !saver) ? 1024 : 512;
+        this.fftSize = (beatsMic && lowLatency) ? 256 : (sampleRate >= 44100 && !saver) ? 1024 : 512; // 256 @16k = 16 ms window
         this.hop = fftSize / 2;
         window = new float[fftSize];
         for (int i = 0; i < fftSize; i++) {

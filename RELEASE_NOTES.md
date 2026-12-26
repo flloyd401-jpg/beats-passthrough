@@ -1,5 +1,9 @@
 # Beats Passthrough releases
 
+## v1.5
+- Low delay Beats mic (on by default): 256-frame chunks, smallest mic/output buffers, low-latency output, urgent audio thread, lighter 256-point cleanup — voices feel much more in sync.
+- Tradeoff: uses a bit more phone + Beats battery. Turn Low delay off in the app for gentler battery with more delay; Battery Saver still applies to Phone mic.
+
 ## v1.4
 - Enhanced sound (on by default, A/B toggle): Beats-mic audio cleaned up on the phone — spectral noise suppression, wind/rumble cut, de-mud + voice presence lift, auto level, noise gate, limiter.
 - Gentler on Beats battery: bigger buffers in Battery Saver, no extra polling, auto-stop after 15 minutes of quiet (toggle), stops on disconnect. Phone mic remains gentlest on Beats battery; Beats mic uses call-link power, minimized.

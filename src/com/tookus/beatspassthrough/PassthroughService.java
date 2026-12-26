@@ -57,6 +57,8 @@ public class PassthroughService extends Service {
     public static volatile int micMode = 0; // 0 Phone mic, 1 Beats mic (SCO)
     public static volatile boolean enhanced = true; // Enhanced sound DSP (A/B)
     public static volatile boolean quietAutoStop = true; // stop after long quiet
+    public static volatile boolean lowLatency = true; // Beats mic: smallest buffers by default
+    public static volatile String latencyText = "";
 
     private final Object lock = new Object();
     private Thread audioThread;
@@ -127,7 +129,7 @@ public class PassthroughService extends Service {
             running = true;
             audioThread = new Thread(this::audioLoop, "passthrough-audio");
             // Saver: normal priority lets the CPU use efficient cores/clocks.
-            audioThread.setPriority(batterySaver ? Thread.NORM_PRIORITY : Thread.MAX_PRIORITY);
+            audioThread.setPriority((batterySaver && micMode != 1 && !lowLatency) ? Thread.NORM_PRIORITY : Thread.MAX_PRIORITY);
             audioThread.start();
         }
     }
@@ -152,7 +154,7 @@ public class PassthroughService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             nm.notify(NOTIF_ID, buildNotification(notificationText()));
             audioThread = new Thread(this::audioLoop, "passthrough-audio");
-            audioThread.setPriority(batterySaver ? Thread.NORM_PRIORITY : Thread.MAX_PRIORITY);
+            audioThread.setPriority((batterySaver && micMode != 1 && !lowLatency) ? Thread.NORM_PRIORITY : Thread.MAX_PRIORITY);
             audioThread.start();
         }
     }
@@ -177,7 +179,9 @@ public class PassthroughService extends Service {
 
     private String notificationText() {
         String mic = micMode == 1 ? "your Beats mic" : "your phone mic";
-        return batterySaver
+        return (micMode == 1 && lowLatency)
+                ? "Listening through " + mic + " · Low delay"
+                : batterySaver
                 ? "Listening through " + mic + " · Battery Saver on"
                 : "Listening through " + mic + " · High quality";
     }
@@ -329,7 +333,8 @@ public class PassthroughService extends Service {
         int presetSnapshot = preset;
         int micSnapshot = micMode;
         boolean beatsMic = micSnapshot == 1;
-        Process.setThreadPriority(saver && !beatsMic
+        boolean beatsLow = beatsMic && lowLatency;
+        Process.setThreadPriority(saver && !beatsLow
                 ? Process.THREAD_PRIORITY_AUDIO
                 : Process.THREAD_PRIORITY_URGENT_AUDIO);
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -346,8 +351,9 @@ public class PassthroughService extends Service {
         }
         if (stopFlag) { if (scoUp) stopSco(am); return; }
 
+        beatsLow = beatsMic && lowLatency;
         int sampleRate = sampleRateFor(presetSnapshot, saver, beatsMic ? 1 : 0);
-        int frames = beatsMic ? (saver ? 1024 : 512) : framesFor(sampleRate, saver);
+        int frames = beatsMic ? (beatsLow ? 256 : saver ? 1024 : 512) : framesFor(sampleRate, saver); // 256 @16k = 16 ms
 
         int source;
         if (beatsMic) {
@@ -361,7 +367,7 @@ public class PassthroughService extends Service {
         }
         modeText = (beatsMic ? "Beats mic · " : "Phone mic · ")
                 + (enhanced ? "Enhanced · " : "")
-                + (saver ? "Battery Saver · " : "High quality · ")
+                + (beatsLow ? "Low delay · " : saver ? "Battery Saver · " : "High quality · ")
                 + (sampleRate / 1000) + " kHz";
 
         int minIn = AudioRecord.getMinBufferSize(sampleRate,
@@ -382,7 +388,7 @@ public class PassthroughService extends Service {
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                             .build())
-                    .setBufferSizeInBytes(Math.max(minIn, frames * 2 * (saver && !beatsMic ? 4 : 2)))
+                    .setBufferSizeInBytes(Math.max(minIn, frames * 2 * (beatsLow ? 1 : saver && !beatsMic ? 4 : 2)))
                     .build();
         } catch (Exception e) {
             if (scoUp) stopSco(am);
@@ -411,9 +417,9 @@ public class PassthroughService extends Service {
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                             .build())
-                    .setBufferSizeInBytes(Math.max(minOut, frames * 2 * (saver && !beatsMic ? 4 : 2)))
+                    .setBufferSizeInBytes(Math.max(minOut, frames * 2 * (beatsLow ? 1 : saver && !beatsMic ? 4 : 2)))
                     .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setPerformanceMode(saver && !beatsMic
+                    .setPerformanceMode(saver && !beatsLow
                             ? AudioTrack.PERFORMANCE_MODE_NONE
                             : AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .build();
@@ -436,14 +442,20 @@ public class PassthroughService extends Service {
             pinBluetoothOutput(am, track);
             routeText = "Beats mic didn't connect — using your phone mic instead";
         }
+        if (beatsLow) {
+            try { track.setBufferSizeInFrames(frames); } catch (Exception ignored) {}
+        }
         bufferLatencyMs = (int) Math.round(1000.0 *
                 (frames + track.getBufferSizeInFrames() / 2.0) / sampleRate);
+        latencyText = "Delay check: " + Math.round(1000.0 * frames / sampleRate)
+                + " ms chunks · mic buffer " + record.getBufferSizeInFrames()
+                + " · out buffer " + track.getBufferSizeInFrames() + " frames";
 
         short[] in = new short[frames];
         short[] out = new short[frames + 2048];
         float[] floatIn = new float[frames];
         float[] floatOut = new float[frames + 2048];
-        EnhancedDsp dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver);
+        EnhancedDsp dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver, beatsLow);
         boolean dspOn = enhanced;
         float hpPrevIn = 0f, hpPrevOut = 0f;
         float lpState = 0f;
@@ -478,10 +490,10 @@ public class PassthroughService extends Service {
                 }
                 if (enhanced != dspOn) {
                     dspOn = enhanced;
-                    dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver);
+                    dsp = new EnhancedDsp(sampleRate, presetSnapshot, beatsMic, saver, beatsLow);
                     modeText = (beatsMic ? "Beats mic · " : "Phone mic · ")
                             + (dspOn ? "Enhanced · " : "")
-                            + (saver ? "Battery Saver · " : "High quality · ")
+                            + (beatsLow ? "Low delay · " : saver ? "Battery Saver · " : "High quality · ")
                             + (sampleRate / 1000) + " kHz";
                 }
                 float g = gain;
