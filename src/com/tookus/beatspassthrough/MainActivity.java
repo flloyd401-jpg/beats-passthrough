@@ -107,7 +107,14 @@ public class MainActivity extends Activity {
         PassthroughService.enhanced = prefs.getBoolean("enhanced", true);
         PassthroughService.quietAutoStop = prefs.getBoolean("quiet_auto_stop", true);
         PassthroughService.lowLatency = prefs.getBoolean("low_latency", true);
-        PassthroughService.dualMic = prefs.getBoolean("dual_mic", true);
+        // v1.10 static fix: Dual mic caused static on real hardware
+        // (second capture fighting the Bluetooth call link). Force it
+        // OFF once on upgrade; user can re-enable it manually.
+        if (!prefs.getBoolean("dual_mic_reset_v110", false)) {
+            prefs.edit().putBoolean("dual_mic", false)
+                    .putBoolean("dual_mic_reset_v110", true).apply();
+        }
+        PassthroughService.dualMic = prefs.getBoolean("dual_mic", false);
         buildUi();
         if (prefs.getBoolean("auto_update", true)) {
             handler.postDelayed(() -> checkForUpdates(false),
@@ -263,7 +270,7 @@ public class MainActivity extends Activity {
         dualRow.setOrientation(LinearLayout.HORIZONTAL);
         dualRow.setGravity(Gravity.CENTER_VERTICAL);
         dualRow.setPadding(0, dp(10), 0, 0);
-        TextView dualTitle = text("Dual mic (headphone + phone)", 15, TEXT, false);
+        TextView dualTitle = text("Dual mic (headphone + phone, optional)", 15, TEXT, false);
         dualTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         dualRow.addView(dualTitle);
@@ -443,10 +450,9 @@ public class MainActivity extends Activity {
         LinearLayout updatesCard = card();
         updatesCard.addView(text("Updates", 17, TEXT, true));
         updateText = text("Current version: " + currentVersionName()
-                + "\nWhat's new in 1.9:\n"
-                + "• Much clearer, less cloudy voices on any headphone mic.\n"
-                + "• Dual mic: headphone + phone mics blended together.\n"
-                + "• Hear the surroundings around you, in any situation and environment.",
+                + "\nWhat's new in 1.10:\n"
+                + "• Fixed the static from 1.9 — safe buffers, gentler cleanup.\n"
+                + "• Dual mic is off by default now (it caused the static); turn it on only to test.",
                 14, MUTED, false);
         updateText.setPadding(0, dp(8), 0, dp(10));
         updateText.setLineSpacing(0, 1.3f);
@@ -723,8 +729,8 @@ public class MainActivity extends Activity {
         try {
             String v = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
-            return v == null ? "1.9" : v;
-        } catch (Exception e) { return "1.9"; }
+            return v == null ? "1.10" : v;
+        } catch (Exception e) { return "1.10"; }
     }
 
     void checkForUpdates(final boolean manual) {

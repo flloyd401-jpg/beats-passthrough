@@ -1,5 +1,10 @@
 # SurroundMe releases
 
+## v1.10
+- Static fix: v1.9 was just static on real hardware. Root causes fixed: 128-frame chunks with minimum/shrunk output buffers starved the Bluetooth audio HAL (underrun static), and Dual mic's second capture fought the Bluetooth call link. Now: 256+ frame chunks, 3 chunks of buffer headroom, output buffer never shrunk below platform minimum, 256-point cleanup, exciter removed, gentler suppression/EQ/auto-level.
+- Dual mic is OFF by default and forced off once on upgrade (toggle remains for testing, blend capped lower with stricter match).
+- Hear the surroundings around you, in any situation and environment. Android 4.4+.
+
 ## v1.9
 - Hear the surroundings around you, in any situation and environment.
 - Much clearer, less cloudy voices on Beats and every other headphone mic (and the phone mic): decision-directed spectral cleanup tuned for speech, stronger de-mud + presence/consonant lift, careful harmonic exciter that adds back brightness the Bluetooth call link strips, smarter auto-level and gate.

@@ -62,7 +62,7 @@ final class EnhancedDsp {
         this.beatsMic = beatsMic;
         // Low delay: 128-point FFT (8 ms @16k, ~5 ms @24k; 256 @48k)
         // so cleanup adds almost no delay. Otherwise 512/1024.
-        this.fftSize = lowLatency ? (sampleRate >= 44100 ? 256 : 128)
+        this.fftSize = lowLatency ? 256 // v1.10: 128 was too coarse/static-prone
                 : sampleRate <= 8000 ? 256
                 : (sampleRate >= 44100 && !saver) ? 1024 : 512;
         this.hop = fftSize / 2;
@@ -98,7 +98,7 @@ final class EnhancedDsp {
     private void computeShape() {
         double hpFc = preset == 2 ? 220.0 : preset == 1 ? 70.0 : 90.0;
         double demud = preset == 1 ? 0.72 : 0.52;          // 200-400 Hz dip depth
-        double presence = preset == 0 ? 1.68 : preset == 1 ? 1.38 : 1.50;
+        double presence = preset == 0 ? 1.42 : preset == 1 ? 1.24 : 1.34;
         if (beatsMic) presence *= 1.10; // call link is dull; lift a bit more
         for (int k = 0; k < shapeGain.length; k++) {
             double f = (double) k * sampleRate / fftSize;
@@ -126,16 +126,15 @@ final class EnhancedDsp {
 
     private float suppressionAlpha() {
         // Noise over-estimate factor feeding the a-priori SNR estimate.
-        return preset == 0 ? 2.6f : preset == 1 ? 1.7f : 3.4f;
+        return preset == 0 ? 1.8f : preset == 1 ? 1.3f : 2.4f;
     }
     private float gainFloor() {
-        return preset == 1 ? 0.12f : 0.035f;
+        return preset == 1 ? 0.18f : 0.08f;
     }
     private float exciterAmount() {
         // Harmonic exciter mix: most on Conversation/headphone mic,
         // least in Room so it stays natural. Kept small vs feedback.
-        float base = preset == 0 ? 0.06f : preset == 1 ? 0.025f : 0.04f;
-        return beatsMic ? base : base * 0.55f;
+        return 0f; // v1.10: exciter disabled (static suspect on hardware)
     }
 
     /**
@@ -296,7 +295,7 @@ final class EnhancedDsp {
         float target = preset == 1 ? 0.17f : 0.22f;
         if (speechSnr > 1.3f && rmsSmooth > noiseRms * 2.2f && rmsSmooth > 0.030f) {
             float desired = target / rmsSmooth;
-            if (desired > 3.2f) desired = 3.2f;
+            if (desired > 2.2f) desired = 2.2f;
             if (desired < 0.40f) desired = 0.40f;
             // Faster up than down: quiet talkers come up promptly,
             // loud peaks do not make the level pump.

@@ -60,7 +60,7 @@ public class PassthroughService extends Service {
     public static volatile boolean enhanced = true; // Enhanced sound DSP (A/B)
     public static volatile boolean quietAutoStop = true; // stop after long quiet
     public static volatile boolean lowLatency = true; // Both mics: smallest buffers by default
-    public static volatile boolean dualMic = true; // Headphone + phone mic blended, aligned
+    public static volatile boolean dualMic = false; // v1.10: off by default (static on hardware) // Headphone + phone mic blended, aligned
     public static volatile String dualText = "";
     public static volatile String latencyText = "";
 
@@ -474,7 +474,7 @@ public class PassthroughService extends Service {
         // minimum buffers, low-latency output, urgent thread, 128-point
         // cleanup FFT. Battery tradeoff: more wakeups, a bit more drain.
         int frames = lowMode
-                ? Math.max(128, Math.min(256, sampleRate * 8 / 1000))
+                ? Math.max(256, Math.min(512, sampleRate * 16 / 1000))
                 : beatsMic
                 ? Math.max(128, sampleRate * (saver ? 64 : 32) / 1000)
                 : framesFor(sampleRate, saver);
@@ -490,10 +490,13 @@ public class PassthroughService extends Service {
         int minOut = AudioTrack.getMinBufferSize(sampleRate,
                 AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (minIn <= 0 || minOut <= 0) return PIPELINE_RETRY_RATE;
+        // v1.10 static fix: minimum buffers underran on real hardware
+        // (128-frame chunks + shrunk output buffer = constant static).
+        // Keep at least 3 chunks of headroom even in Low delay.
         int inBufBytes = Math.max(minIn,
-                frames * 2 * (lowMode ? 1 : saver ? 4 : 2));
+                frames * 2 * (lowMode ? 3 : saver ? 4 : 2));
         int outBufBytes = Math.max(minOut,
-                frames * 2 * (lowMode ? 1 : saver ? 4 : 2));
+                frames * 2 * (lowMode ? 3 : saver ? 4 : 2));
 
         AudioRecord record;
         try {
@@ -542,9 +545,8 @@ public class PassthroughService extends Service {
             if (fellBack) routeText =
                     "Headphone mic didn't connect \u2014 using your phone mic instead";
         }
-        if (lowMode && Build.VERSION.SDK_INT >= 24) {
-            try { track.setBufferSizeInFrames(frames); } catch (Exception ignored) {}
-        }
+        // v1.10: do NOT shrink the output buffer below the platform
+        // minimum; that starved the Bluetooth HAL and made static.
         int inBufFrames = inBufBytes / 2, outBufFrames = outBufBytes / 2;
         if (Build.VERSION.SDK_INT >= 23) {
             try {
@@ -768,7 +770,7 @@ public class PassthroughService extends Service {
      *  itself and confidence weighting keeps it harmless). */
     private AudioRecord openPhoneMic(AudioManager am, int sampleRate,
             boolean saver, boolean lowMode) {
-        int frames = lowMode ? Math.max(128, Math.min(256, sampleRate * 8 / 1000))
+        int frames = lowMode ? Math.max(256, Math.min(512, sampleRate * 16 / 1000))
                 : Math.max(128, sampleRate * (saver ? 64 : 32) / 1000);
         int minIn = AudioRecord.getMinBufferSize(sampleRate,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);

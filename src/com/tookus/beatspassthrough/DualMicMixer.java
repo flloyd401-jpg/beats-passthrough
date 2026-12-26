@@ -122,8 +122,8 @@ final class DualMicMixer {
 
         // Target blend from confidence: below 0.35 correlation the phone
         // mic adds smear, not clarity, so fade it (almost) out.
-        float target = confidence < 0.35f ? 0f
-                : Math.min(0.40f, (confidence - 0.35f) * 0.8f);
+        float target = confidence < 0.45f ? 0f
+                : Math.min(0.25f, (confidence - 0.45f) * 0.6f);
         blend += 0.08f * (target - blend); // smooth, no zipper noise
         if (blend < 0.01f || delaySamples < 0) return;
 
